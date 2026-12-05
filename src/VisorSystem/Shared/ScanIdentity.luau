@@ -35,6 +35,14 @@ local function readAttributeSafe(inst: Instance, attrName: string): string?
 	return normalizeNonEmptyString(rawValue)
 end
 
+local function readRawField(tbl: { [unknown]: unknown }, key: unknown): unknown
+	local ok, value = pcall(rawget, tbl, key)
+	if not ok then
+		return nil
+	end
+	return value
+end
+
 local function extractPosition(candidate: unknown, context: IdentityContext?): Vector3?
 	if context and typeof(context.position) == "Vector3" then
 		return context.position
@@ -61,6 +69,7 @@ local function quantizeAxis(coord: number, bucketSize: number): number
 	return math.floor(coord / safeBucket)
 end
 
+-- Spatial bucket keys only group nearby coordinates tentatively; matching keys never prove identical object identity.
 local function buildTentativeSpatialKey(pos: Vector3, bucketSize: number, tag: string?): string
 	local bx = quantizeAxis(pos.X, bucketSize)
 	local by = quantizeAxis(pos.Y, bucketSize)
@@ -97,7 +106,7 @@ function ScanIdentity.Resolve(candidate: unknown, context: IdentityContext?): Vi
 	elseif type(candidate) == "table" then
 		local tbl = candidate :: { [unknown]: unknown }
 		for _, keyName in ipairs(idCfg.ExplicitIdAttributes) do
-			local explicitId = normalizeNonEmptyString(tbl[keyName])
+			local explicitId = normalizeNonEmptyString(readRawField(tbl, keyName))
 			if explicitId then
 				return {
 					id = "id:" .. explicitId,
@@ -108,7 +117,7 @@ function ScanIdentity.Resolve(candidate: unknown, context: IdentityContext?): Vi
 			end
 		end
 
-		local registryKey = normalizeNonEmptyString(tbl[idCfg.RegistryKeyAttribute])
+		local registryKey = normalizeNonEmptyString(readRawField(tbl, idCfg.RegistryKeyAttribute))
 		if registryKey then
 			return {
 				id = "reg:" .. registryKey,
@@ -123,6 +132,7 @@ function ScanIdentity.Resolve(candidate: unknown, context: IdentityContext?): Vi
 		local pos = extractPosition(candidate, context)
 		if pos then
 			local contextTag = if context then normalizeNonEmptyString(context.tag) else nil
+			-- Never merge records based solely on matching spatial keys.
 			return {
 				id = buildTentativeSpatialKey(pos, idCfg.SpatialBucketSize, contextTag),
 				source = "SPATIAL_TENTATIVE",
