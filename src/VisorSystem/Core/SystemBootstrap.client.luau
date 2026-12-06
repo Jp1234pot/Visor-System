@@ -252,6 +252,13 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		end
 
 		pcall(function()
+			modules.CameraModeDetector.Stop()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
 		if not canContinuePreservingCleanup(token) then
@@ -321,6 +328,13 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		end
 
 		pcall(function()
+			modules.CameraModeDetector.Stop()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
 		if not canContinuePreservingCleanup(token) then
@@ -360,6 +374,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 			modules.CameraPresentationController.Stop()
 		end)
 		pcall(function()
+			modules.CameraModeDetector.Stop()
+		end)
+		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
 		pcall(function()
@@ -395,6 +412,12 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after shell/activation setup", 2)
+	end
+
+	modules.CameraModeDetector.Start()
+
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after starting CameraModeDetector", 2)
 	end
 
 	bindPresentationCallback(modules, token)
