@@ -1,0 +1,539 @@
+VisorSystem Architecture
+
+1. Overview
+
+VisorSystem is a client-side exploration and scanning system designed for environments where the client can inspect objects, characters, and environmental information available to it.
+The architecture separates camera-state detection, presentation, lifecycle management, identity resolution, snapshot serialization, scanning, and visual representation into independent modules.
+
+The design itself prioritizes:
+
+- Client-side execution.
+- Separation of responsibilities.
+- Explicit lifecycle ownership.
+- Session-local information.
+- Modular expansion.
+- Preservation of player camera and movement control.
+- Honest representation of available information.
+
+The system does not assume that information unavailable to the client can be inspected.
+
+2. Architectural Boundaries
+
+2.1 Client-only execution
+
+VisorSystem operates entirely on the client.
+
+It does not depend on:
+
+- Server scripts.
+- RemoteEvents.
+- RemoteFunctions.
+- DataStoreService.
+- Persistent storage.
+- Shared discovery records.
+
+Information collected during a session remains local to that session. Leaving the session ends the lifetime of its discovery records.
+
+2.2 Player control
+
+The system provides scanning and visual presentation without taking control of the player's camera or movement.
+Target locking controls visual references, reticles, and annotations. 
+It does not automatically rotate the camera toward a target.
+
+2.3 Information availability
+
+The system can only inspect information accessible to the local client.
+
+It must not fabricate unavailable properties, assume that an object's name establishes its identity, or present uncertain observations as confirmed information.
+
+3. System Structure
+3.1 Deployment hierarchy
+
+The intended Stage 1 deployment structure is:
+
+StarterPlayer/
+└── StarterPlayerScripts/
+    └── VisorSystem/
+        ├── Shared/
+        │   ├── VisorConfig.luau
+        │   ├── VisorTypes.luau
+        │   ├── ScanIdentity.luau
+        │   └── SnapshotSerializer.luau
+        │
+        └── Core/
+            ├── SessionRunCounter.luau
+            ├── LifecycleManager.luau
+            ├── CameraModeDetector.luau
+            ├── CameraPresentationController.luau
+            ├── VisorShell.luau
+            ├── VisorActivation.luau
+            └── SystemBootstrap.client.luau
+
+The repository's "src/" directory may organize source files differently. The deployment hierarchy above describes the intended runtime placement, not necessarily the repository's directory structure.
+
+3.2 Architectural module groups
+
+The broader architecture is organized into the following groups:
+
+Group| Responsibility
+Shared| Configuration, types, identity, serialization
+Core| Initialization, lifecycle, camera state, discovery coordination
+Startup| Startup presentation and transitions
+Input| Input recognition and device-specific controls
+Modes| BIO SCAN, OBJECT SCAN, ENV SCAN
+WorldVisuals| Reticles, annotations, connectors, scene effects
+Interface| Visor presentation, scan information, codex
+Audio| Audio feedback
+
+The broader groups describe the intended architecture. Their inclusion does not imply that every module has been implemented.
+
+4. Module Responsibilities
+
+4.1 Shared
+
+VisorConfig
+
+Contains centralized configuration values used by system modules.
+
+Configuration is recursively frozen to prevent unintended runtime modification.
+
+VisorTypes
+
+Defines shared types and contracts for camera states, scan modes, identity records, snapshots, and lifecycle resources.
+
+ScanIdentity
+
+Resolves identity using the following priority:
+
+1. Explicit identity attributes.
+2. Registered identity keys.
+3. Tentative spatial fallback.
+4. Unresolved identity.
+
+Spatial identity is tentative. It does not independently prove that two observations represent the same object.
+
+Names alone are not sufficient to establish identity.
+
+SnapshotSerializer
+
+Creates independent snapshots of supported values.
+
+Its responsibilities include:
+
+- Deep copying.
+- Cyclic-reference handling.
+- Unsupported-value handling.
+- Instance-reference handling.
+- Array and dictionary conversion.
+- Optional recursive freezing.
+
+Snapshots must not retain unintended live references to inspected objects.
+
+4.2 Core
+
+SystemBootstrap
+
+Coordinates module loading, initialization, restart, rollback, and shutdown.
+
+It is responsible for bringing the runtime modules together without taking ownership of their internal implementation details.
+
+LifecycleManager
+
+Tracks resources according to lifecycle scopes.
+
+Supported resource categories include connections, threads, tweens, and instances.
+
+It provides scoped cleanup and preservation of registered module references.
+
+It does not reconstruct the system or independently perform bootstrap operations.
+
+SessionRunCounter
+
+Tracks execution starts within the current client session.
+
+The initial execution is recorded once after successful initial startup.
+
+Restarting the system does not increment the counter.
+
+The counter is not persistent across sessions.
+
+CameraModeDetector
+
+Detects camera presentation state and manages transitions between:
+
+- "THIRD_PERSON"
+- "ENTERING_FIRST_PERSON"
+- "FIRST_PERSON_ACTIVE"
+- "LEAVING_FIRST_PERSON"
+
+Camera suspension is handled internally rather than represented as an additional public camera state.
+
+CameraPresentationController
+
+Receives camera-state information and exposes presentation-state notifications.
+
+It separates camera-state detection from the visual behavior activated by those states.
+
+VisorShell
+
+Owns the primary visor interface container and its visibility and mode presentation.
+
+VisorActivation
+
+Owns the first-person activation overlay and its entry and exit presentation.
+
+It has an independent interface container and does not depend on VisorShell for its lifetime.
+
+4.3 Future Core Modules
+
+The following modules belong to the broader architecture:
+
+Module| Responsibility
+CandidateDiscoveryService| Discovers potential scan candidates
+ModeEligibilityFilter| Determines candidate eligibility for a scan mode
+TargetLockController| Manages the currently selected target
+ScanCoordinator| Coordinates scan requests and results
+DataAvailabilityController| Determines which information is actually available
+SessionCodex| Maintains session-local discovery records
+
+These modules must follow the same client-only and information-availability boundaries.
+
+5. Dependency Architecture
+
+The intended Stage 1 dependency relationships are:
+
+VisorConfig ───────────────┐
+VisorTypes ────────────────┤
+                           │
+ScanIdentity ──────────────┤
+SnapshotSerializer ────────┤
+                           │
+SessionRunCounter ─────────┤
+                           │
+LifecycleManager ──────────┤
+                           │
+CameraModeDetector ────────┤
+                           │
+CameraPresentationController
+                           │
+VisorShell ────────────────┤
+VisorActivation ───────────┤
+                           │
+SystemBootstrap
+
+More specifically:
+
+Module| Internal dependencies
+VisorConfig| None
+VisorTypes| None
+ScanIdentity| VisorConfig, VisorTypes
+SnapshotSerializer| VisorConfig, VisorTypes
+SessionRunCounter| VisorConfig, VisorTypes
+LifecycleManager| VisorTypes
+CameraModeDetector| VisorConfig, VisorTypes, LifecycleManager
+CameraPresentationController| VisorConfig, VisorTypes, LifecycleManager, CameraModeDetector
+VisorShell| VisorConfig, VisorTypes, LifecycleManager
+VisorActivation| VisorConfig, VisorTypes, LifecycleManager
+SystemBootstrap| Stage 1 modules
+
+Dependency rules:
+
+- Shared modules must not require Core modules.
+- Shared modules must not depend on interface or presentation modules.
+- LifecycleManager must not reconstruct SystemBootstrap.
+- CameraPresentationController must not take ownership of unrelated shared camera resources.
+- Modules should communicate through their defined public interfaces.
+- Circular internal dependencies must be avoided.
+
+6. Lifecycle Architecture
+
+6.1 Initialization
+
+"SystemBootstrap.Initialize()" coordinates initial startup.
+
+The intended sequence is:
+
+1. Validate the current initialization state.
+2. Create a new generation token.
+3. Load the required modules.
+4. Register the preserved SessionRunCounter reference.
+5. Initialize the visor shell and activation presentation in an inactive state.
+6. Bind camera presentation notifications.
+7. Start CameraPresentationController.
+8. Synchronize the initial presentation state.
+9. Record the initial execution start once.
+10. Commit the initialized and running state.
+
+Initialization must reject duplicate concurrent requests.
+
+6.2 Restart
+
+"SystemBootstrap.RestartSystem()" reconstructs the active runtime without ending the client session.
+
+The intended sequence is:
+
+1. Reject conflicting restart or initialization operations.
+2. Invalidate the previous generation token.
+3. Stop the current presentation runtime.
+4. Reset the activation presentation.
+5. Hide and destroy the existing visor shell.
+6. Perform preserving lifecycle cleanup.
+7. Reconstruct the runtime.
+8. Rebind presentation notifications.
+9. Restore the current camera presentation state.
+10. Commit the new runtime state.
+
+Restart must preserve:
+
+- SessionRunCounter.
+- Its registered preserved module reference.
+- The current session's execution history.
+
+Restart must not record another initial execution start.
+
+6.3 Shutdown
+
+Shutdown is distinct from restart.
+
+It performs final cleanup and releases preserved module registrations.
+
+The intended sequence includes:
+
+1. Invalidate active operations.
+2. Stop presentation notifications.
+3. Stop camera presentation.
+4. Reset and destroy VisorActivation.
+5. Hide and destroy VisorShell.
+6. Perform final lifecycle cleanup without preservation.
+
+Shutdown must not be followed by stale preserving cleanup from an invalidated initialization or restart operation.
+
+6.4 Generation tokens
+
+Generation tokens prevent outdated initialization, restart, and rollback operations from continuing after a newer lifecycle operation has invalidated them.
+
+Preserving cleanup must verify:
+
+- The operation's token still matches the current generation.
+- Shutdown has not occurred.
+
+This prevents an outdated operation from performing preserving cleanup after final shutdown.
+
+7. Lifecycle Resource Ownership
+
+Lifecycle resources are organized into scopes:
+
+Scope| Intended ownership
+Default| General runtime resources
+Bootstrap| Bootstrap-owned resources
+Character| Character-related resources
+Camera| Camera-related resources
+Visor| Visor presentation resources
+
+Modules must clean up resources they own without unintentionally clearing resources owned by other modules.
+
+In particular:
+
+- A module must not casually clear a shared lifecycle scope.
+- Resource ownership must remain explicit.
+- Destroyed instances must be safe to encounter during later cleanup.
+- Preserved module references must remain separate from the resources cleaned during ordinary runtime teardown.
+
+8. Camera and Presentation Flow
+
+The camera architecture separates state detection from presentation.
+
+Player Camera
+     |
+     v
+CameraModeDetector
+     |
+     v
+CameraPresentationController
+     |
+     v
+SystemBootstrap
+     |
+     +----------------------+
+     |                      |
+     v                      v
+VisorShell             VisorActivation
+
+The detector determines the current camera state.
+
+The presentation controller communicates whether the first-person presentation should be active.
+
+SystemBootstrap coordinates the resulting visual changes.
+
+The first-person activation overlay is played when the camera enters first-person presentation. Remaining in first-person does not repeatedly trigger the entry animation. Leaving and subsequently re-entering first-person permits another activation.
+
+Camera suspension, missing characters, camera replacement, and Scriptable camera states must not be interpreted as ordinary first-person transitions.
+
+9. Scanning Architecture
+
+The system provides exactly three scan modes:
+
+Mode| Purpose
+BIO SCAN| Character and biological information
+OBJECT SCAN| Object and structural information
+ENV SCAN| Environmental observations
+
+The broader scan flow is:
+
+Input
+  |
+  v
+Target Discovery
+  |
+  v
+Mode Eligibility
+  |
+  v
+Target Lock
+  |
+  v
+Scan Coordinator
+  |
+  v
+Data Availability
+  |
+  v
+Snapshot / Scan Result
+  |
+  +----------------------+
+  |                      |
+  v                      v
+Scan Presentation    Session Codex
+
+This represents the intended architecture, not a claim that all scan modules are currently implemented.
+
+Scanning must not disable player movement or camera control.
+
+10. Identity and Information Integrity
+
+Identity resolution and information collection are separate responsibilities.
+
+A candidate's identity must not be inferred solely from its display name.
+
+Tentative spatial identity may support provisional association, but it must not be treated as confirmed identity.
+
+Information presentation must distinguish between:
+
+- Confirmed available information.
+- Registered properties.
+- Uncertain observations.
+- Information that cannot be accessed.
+
+Unavailable information must not be replaced with invented values or misleading placeholders.
+
+11. Annotation and Codex Separation
+
+World annotations and codex records have different responsibilities.
+
+Annotations represent active visual references in the world.
+
+SessionCodex maintains session-local discovery records.
+
+Closing an annotation hides its active display without deleting its corresponding codex record.
+
+Pinning preserves an annotation association.
+
+Clearing active annotations does not erase codex records.
+
+Multiple annotations may coexist. Offscreen annotations may hide their visual panels while their underlying records remain available for later restoration.
+
+12. Visual Effects Ownership
+
+SceneEffectController is responsible for visual effects created by the visor system.
+
+It must only modify or remove effects that it owns.
+
+The system may use available presentation techniques such as:
+
+- Lighting effects.
+- Color correction.
+- Atmosphere.
+- Depth of field.
+- Bloom.
+- Highlight instances.
+- Local visualizer parts.
+- HUD overlays.
+
+Visual effects must not be represented as providing information that the client cannot actually inspect.
+
+13. Input Architecture
+
+Input handling is separated from scan coordination.
+
+The intended input modules are:
+
+Module| Responsibility
+TapHoldRecognizer| Distinguishes tap and hold interactions
+MultifunctionButtonController| Coordinates multifunction scan input
+PCInputController| Handles PC input
+MobileInputController| Handles mobile input
+DirectionalClusterController| Handles directional interface controls
+
+Input modules must not interfere unnecessarily with camera movement, default controls, or unrelated interface behavior.
+
+14. Architectural Invariants
+
+The following constraints must remain true as the architecture develops:
+
+1. The system remains client-side.
+2. No persistent discovery storage is introduced.
+3. Exactly three scan modes exist.
+4. The camera remains under player control.
+5. Scanning does not take control of player movement.
+6. Target locking does not automatically rotate the camera.
+7. Only client-accessible information may be inspected.
+8. Uncertain identity must not be presented as confirmed identity.
+9. Shared lifecycle scopes must not be indiscriminately cleared.
+10. Restart must preserve the session counter.
+11. Shutdown must invalidate outdated lifecycle operations.
+12. Visual effects must remain under explicit ownership.
+13. Modules must respect their defined dependency boundaries.
+14. Planned modules must not be documented as implemented modules.
+
+15. Implementation Status
+
+Stage 1 foundation
+
+The following modules have passed individual static review:
+
+- VisorConfig
+- VisorTypes
+- ScanIdentity
+- SnapshotSerializer
+- SessionRunCounter
+- LifecycleManager
+- CameraModeDetector
+- CameraPresentationController
+- VisorShell
+- VisorActivation
+
+"SystemBootstrap.client.luau" has also passed individual static review.
+
+These approvals do not establish runtime correctness, integration correctness, or strict typechecker success.
+
+Broader architecture
+
+The remaining scanning, discovery, input, annotation, codex, and interface modules belong to the planned architecture.
+
+Their implementation and integration status must be verified against the repository source before being described as complete.
+
+---
+
+16. Maintenance
+
+This document describes the intended architecture and the reviewed Stage 1 foundation.
+
+When modifying the system:
+
+- Update this document when module responsibilities or dependency boundaries change.
+- Keep deployment paths consistent with the actual project hierarchy.
+- Do not document proposed behavior as existing behavior.
+- Preserve the architectural invariants unless a deliberate architectural revision is approved.
+- Verify module interfaces against their actual source files.
+
+The implementation remains the source of truth for exact method signatures, configuration values, and runtime behavior.
