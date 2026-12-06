@@ -58,6 +58,9 @@ export type SessionRunCounterContract = {
 }
 
 export type CameraModeDetectorContract = {
+	Start: (self: any) -> (),
+	Stop: (self: any) -> (),
+	SetSuspended: (self: any, suspended: boolean) -> (),
 	GetCameraState: (self: any) -> CameraState,
 	IsFirstPerson: (self: any) -> boolean,
 	OnStateChanged: (self: any, handler: StateChangedCallback) -> DisconnectFn,
