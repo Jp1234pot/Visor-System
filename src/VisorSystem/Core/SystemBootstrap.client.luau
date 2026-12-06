@@ -1,0 +1,552 @@
+--!strict
+
+local Players = game:GetService("Players")
+
+local PRESERVED_RUN_COUNTER_KEY: string = "SessionRunCounter"
+
+export type Stage1Modules = {
+	VisorConfig: any,
+	VisorTypes: any,
+	ScanIdentity: any,
+	SnapshotSerializer: any,
+	SessionRunCounter: any,
+	LifecycleManager: any,
+	CameraModeDetector: any,
+	CameraPresentationController: any,
+	VisorShell: any,
+	VisorActivation: any,
+}
+
+local SystemBootstrap = {}
+
+local isInitialized: boolean = false
+local isRunning: boolean = false
+local isInitializing: boolean = false
+local isRestarting: boolean = false
+local isShutdown: boolean = false
+local hasRecordedInitialRun: boolean = false
+local hasRegisteredPreservedRunCounter: boolean = false
+local presentationActive: boolean = false
+
+local generationToken: number = 0
+local unsubscribePresentation: (() -> ())? = nil
+local cachedModules: Stage1Modules? = nil
+
+local function findVisorRoot(): Instance?
+	local current: Instance? = script
+	while current ~= nil do
+		if current.Name == "VisorSystem" then
+			return current
+		end
+		current = current.Parent
+	end
+
+	local localPlayer = Players.LocalPlayer
+	if localPlayer then
+		local playerScripts = localPlayer:FindFirstChildOfClass("PlayerScripts")
+		if playerScripts then
+			local found = playerScripts:FindFirstChild("VisorSystem", true)
+			if found then
+				return found
+			end
+		end
+	end
+
+	local starterPlayer = game:FindFirstChild("StarterPlayer")
+	if starterPlayer then
+		local starterPlayerScripts = starterPlayer:FindFirstChild("StarterPlayerScripts")
+		if starterPlayerScripts then
+			local found = starterPlayerScripts:FindFirstChild("VisorSystem", true)
+			if found then
+				return found
+			end
+		end
+	end
+
+	return nil
+end
+
+local function getChildModule(folder: Instance?, childName: string): Instance?
+	if not folder then
+		return nil
+	end
+
+	local direct = folder:FindFirstChild(childName)
+	if direct ~= nil then
+		return direct
+	end
+
+	local okWait, waited = pcall(function()
+		return folder:WaitForChild(childName, 3)
+	end)
+	if okWait and waited ~= nil then
+		return waited
+	end
+
+	return nil
+end
+
+local function resolveModule(folder: Instance?, folderLabel: string, moduleName: string): any
+	local child = getChildModule(folder, moduleName)
+	if child == nil or not child:IsA("ModuleScript") then
+		error(
+			string.format(
+				"SystemBootstrap failed to resolve required ModuleScript '%s' in '%s'",
+				moduleName,
+				folderLabel
+			),
+			2
+		)
+	end
+	return require(child)
+end
+
+local function loadOrderedModules(): Stage1Modules
+	local visorRoot = findVisorRoot()
+	if not visorRoot then
+		error("SystemBootstrap failed to locate 'VisorSystem' root container", 2)
+	end
+
+	local sharedFolder = visorRoot:FindFirstChild("Shared")
+	if not sharedFolder then
+		error("SystemBootstrap failed to locate 'VisorSystem/Shared' folder", 2)
+	end
+
+	local coreFolder = visorRoot:FindFirstChild("Core")
+	if not coreFolder then
+		error("SystemBootstrap failed to locate 'VisorSystem/Core' folder", 2)
+	end
+
+	local visorConfig = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorConfig")
+	local visorTypes = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorTypes")
+	local lifecycleManager = resolveModule(coreFolder, "VisorSystem/Core", "LifecycleManager")
+	local sessionRunCounter = resolveModule(coreFolder, "VisorSystem/Core", "SessionRunCounter")
+	local scanIdentity = resolveModule(sharedFolder, "VisorSystem/Shared", "ScanIdentity")
+	local snapshotSerializer = resolveModule(sharedFolder, "VisorSystem/Shared", "SnapshotSerializer")
+	local visorShell = resolveModule(coreFolder, "VisorSystem/Core", "VisorShell")
+	local visorActivation = resolveModule(coreFolder, "VisorSystem/Core", "VisorActivation")
+	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
+	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
+
+	return {
+		VisorConfig = visorConfig,
+		VisorTypes = visorTypes,
+		ScanIdentity = scanIdentity,
+		SnapshotSerializer = snapshotSerializer,
+		SessionRunCounter = sessionRunCounter,
+		LifecycleManager = lifecycleManager,
+		CameraModeDetector = cameraModeDetector,
+		CameraPresentationController = cameraPresentationController,
+		VisorShell = visorShell,
+		VisorActivation = visorActivation,
+	}
+end
+
+local function disconnectPresentationSubscription(): ()
+	local unsub = unsubscribePresentation
+	unsubscribePresentation = nil
+	if unsub ~= nil then
+		pcall(unsub)
+	end
+end
+
+local function isTokenValid(expectedToken: number, allowDuringStartup: boolean): boolean
+	if expectedToken ~= generationToken or isShutdown then
+		return false
+	end
+	if isRunning then
+		return true
+	end
+	return allowDuringStartup and isInitializing
+end
+
+local function expectedTokenMismatchOrShutdown(token: number): boolean
+	return token ~= generationToken or isShutdown
+end
+
+local function canContinuePreservingCleanup(token: number): boolean
+	return token == generationToken and not isShutdown
+end
+
+local function applyPresentationState(
+	active: boolean,
+	modules: Stage1Modules?,
+	expectedToken: number,
+	allowDuringStartup: boolean
+): ()
+	if not isTokenValid(expectedToken, allowDuringStartup) then
+		return
+	end
+	if not modules then
+		return
+	end
+	if presentationActive == active then
+		return
+	end
+
+	presentationActive = active
+
+	if active then
+		modules.VisorShell.SetFrameVisible(true)
+		modules.VisorActivation.PlayEnter()
+	else
+		modules.VisorActivation.PlayExit()
+		modules.VisorShell.SetFrameVisible(false)
+	end
+end
+
+local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
+	presentationActive = false
+
+	local mounted = modules.VisorShell.Mount()
+	if mounted == false then
+		error("SystemBootstrap failed to mount VisorShell", 2)
+	end
+
+	modules.VisorShell.SetFrameVisible(false)
+	modules.VisorActivation.Reset()
+end
+
+local function bindPresentationCallback(modules: Stage1Modules, expectedToken: number): ()
+	disconnectPresentationSubscription()
+
+	local unsub = modules.CameraPresentationController.OnPresentationChanged(function(active: boolean)
+		applyPresentationState(active, modules, expectedToken, true)
+	end)
+
+	if type(unsub) == "function" then
+		unsubscribePresentation = unsub
+	end
+end
+
+local function registerPreservedRunCounter(modules: Stage1Modules): ()
+	hasRegisteredPreservedRunCounter = false
+	if type(modules.LifecycleManager.RegisterPreserved) ~= "function" then
+		error("SystemBootstrap requires LifecycleManager.RegisterPreserved", 2)
+	end
+	modules.LifecycleManager.RegisterPreserved(PRESERVED_RUN_COUNTER_KEY, modules.SessionRunCounter)
+	hasRegisteredPreservedRunCounter = true
+end
+
+local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: number): ()
+	if not canContinuePreservingCleanup(token) then
+		return
+	end
+
+	isRunning = false
+	isInitialized = false
+	presentationActive = false
+
+	disconnectPresentationSubscription()
+
+	if not canContinuePreservingCleanup(token) then
+		return
+	end
+
+	if modules then
+		pcall(function()
+			modules.CameraPresentationController.Stop()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorActivation.Reset()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorShell.SetFrameVisible(false)
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorShell.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.LifecycleManager.CleanupAll(true)
+		end)
+	end
+end
+
+local function rollbackFailedInitialization(modules: Stage1Modules?, token: number): ()
+	if not canContinuePreservingCleanup(token) then
+		isRunning = false
+		isInitialized = false
+		presentationActive = false
+		return
+	end
+	rollbackPreservingSessionCounter(modules, token)
+end
+
+local function rollbackFailedRestart(modules: Stage1Modules?, token: number): ()
+	if not canContinuePreservingCleanup(token) then
+		isRunning = false
+		isInitialized = false
+		presentationActive = false
+		return
+	end
+	rollbackPreservingSessionCounter(modules, token)
+end
+
+local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
+	if not canContinuePreservingCleanup(token) then
+		return
+	end
+
+	isRunning = false
+	presentationActive = false
+
+	disconnectPresentationSubscription()
+
+	if not canContinuePreservingCleanup(token) then
+		return
+	end
+
+	if modules then
+		pcall(function()
+			modules.CameraPresentationController.Stop()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorActivation.Reset()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorShell.SetFrameVisible(false)
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.VisorShell.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+
+		pcall(function()
+			modules.LifecycleManager.CleanupAll(true)
+		end)
+	end
+end
+
+local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
+	isRunning = false
+	isInitialized = false
+	hasRegisteredPreservedRunCounter = false
+	presentationActive = false
+
+	disconnectPresentationSubscription()
+
+	if modules then
+		pcall(function()
+			modules.CameraPresentationController.Stop()
+		end)
+		pcall(function()
+			modules.VisorActivation.Reset()
+		end)
+		pcall(function()
+			modules.VisorActivation.Destroy()
+		end)
+		pcall(function()
+			modules.VisorShell.SetFrameVisible(false)
+		end)
+		pcall(function()
+			modules.VisorShell.Destroy()
+		end)
+		pcall(function()
+			modules.LifecycleManager.CleanupAll(false)
+		end)
+	end
+end
+
+local function bringUpRuntime(modules: Stage1Modules, token: number): ()
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up because generation became invalid", 2)
+	end
+
+	registerPreservedRunCounter(modules)
+
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after preserved registration", 2)
+	end
+
+	local _ = modules.ScanIdentity
+	local _ = modules.SnapshotSerializer
+
+	ensureInitialShellAndActivationHidden(modules)
+
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after shell/activation setup", 2)
+	end
+
+	bindPresentationCallback(modules, token)
+	modules.CameraPresentationController.Start()
+
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after starting CameraPresentationController", 2)
+	end
+
+	local initialState = modules.CameraPresentationController.GetState()
+	if initialState == "ENTERING_FIRST_PERSON" or initialState == "FIRST_PERSON_ACTIVE" then
+		applyPresentationState(true, modules, token, true)
+	end
+end
+
+function SystemBootstrap.Initialize(_self: any?): boolean
+	if isShutdown then
+		return false
+	end
+	if isInitialized or isRunning then
+		return false
+	end
+	if isInitializing or isRestarting then
+		return false
+	end
+
+	isInitializing = true
+	generationToken += 1
+	local myToken = generationToken
+
+	local ok, err = pcall(function()
+		local modules = cachedModules or loadOrderedModules()
+		cachedModules = modules
+
+		if not isTokenValid(myToken, true) then
+			error("SystemBootstrap initialization invalidated before bring-up", 2)
+		end
+
+		bringUpRuntime(modules, myToken)
+
+		if not isTokenValid(myToken, true) then
+			error("SystemBootstrap initialization invalidated before recording execution start", 2)
+		end
+
+		if not hasRecordedInitialRun then
+			modules.SessionRunCounter.RecordExecutionStart()
+			hasRecordedInitialRun = true
+		end
+
+		if not isTokenValid(myToken, true) then
+			error("SystemBootstrap initialization invalidated before commit", 2)
+		end
+
+		isInitialized = true
+		isRunning = true
+	end)
+
+	isInitializing = false
+
+	if not ok then
+		warn(string.format("SystemBootstrap.Initialize failed: %s", tostring(err)))
+		rollbackFailedInitialization(cachedModules, myToken)
+		return false
+	end
+
+	return true
+end
+
+function SystemBootstrap.RestartSystem(_self: any?): boolean
+	if isShutdown then
+		return false
+	end
+	if isRestarting or isInitializing then
+		return false
+	end
+
+	isRestarting = true
+	isRunning = false
+	generationToken += 1
+	local myToken = generationToken
+
+	local ok, err = pcall(function()
+		local modules = cachedModules or loadOrderedModules()
+		cachedModules = modules
+
+		cleanupRestartRuntime(modules, myToken)
+
+		if expectedTokenMismatchOrShutdown(myToken) then
+			error("SystemBootstrap restart invalidated before bring-up", 2)
+		end
+
+		-- Keep isRestarting true for serialization while enabling isInitializing during runtime bring-up.
+		isInitializing = true
+		local bringOk, bringErr = pcall(function()
+			bringUpRuntime(modules, myToken)
+		end)
+		isInitializing = false
+
+		if not bringOk then
+			error(tostring(bringErr), 2)
+		end
+
+		if expectedTokenMismatchOrShutdown(myToken) then
+			error("SystemBootstrap restart invalidated before commit", 2)
+		end
+
+		isInitialized = true
+		isRunning = true
+	end)
+
+	isInitializing = false
+	isRestarting = false
+
+	if not ok then
+		warn(string.format("SystemBootstrap.RestartSystem failed: %s", tostring(err)))
+		rollbackFailedRestart(cachedModules, myToken)
+		return false
+	end
+
+	return true
+end
+
+function SystemBootstrap.Shutdown(_self: any?): ()
+	if isShutdown and not isRunning and not isInitializing and not isRestarting and unsubscribePresentation == nil then
+		return
+	end
+
+	isShutdown = true
+	generationToken += 1
+	isRunning = false
+	isInitialized = false
+	isInitializing = false
+	isRestarting = false
+
+	local modules = cachedModules
+	if not modules then
+		local okLoad, loaded = pcall(loadOrderedModules)
+		if okLoad then
+			modules = loaded
+			cachedModules = loaded
+		end
+	end
+
+	cleanupShutdownRuntime(modules)
+end
+
+function SystemBootstrap.IsInitialized(_self: any?): boolean
+	return isInitialized
+end
+
+function SystemBootstrap.IsRunning(_self: any?): boolean
+	return isRunning
+end
+
+return SystemBootstrap
