@@ -16,9 +16,11 @@ local SCOPE_NAME: VisorTypes.LifecycleScope = VisorConfig.Lifecycle.CameraScope
 
 local CameraModeDetector = {}
 
+local isRunning: boolean = false
 local currentState: VisorTypes.CameraState = "THIRD_PERSON"
 local subscribers: { [number]: VisorTypes.StateChangedCallback } = {}
 local nextSubscriberId: number = 0
+local ownedConnections: { RBXScriptConnection } = {}
 
 local isSuspended: boolean = false
 local pendingTargetState: VisorTypes.CameraState? = nil
@@ -31,7 +33,12 @@ local function nowClock(): number
 end
 
 local function emitStateChanged(newState: VisorTypes.CameraState, prevState: VisorTypes.CameraState): ()
+	local snapshot: { VisorTypes.StateChangedCallback } = {}
 	for _, callback in pairs(subscribers) do
+		table.insert(snapshot, callback)
+	end
+
+	for _, callback in ipairs(snapshot) do
 		pcall(callback, newState, prevState)
 	end
 end
@@ -53,6 +60,29 @@ end
 local function clearPendingTransition(): ()
 	pendingTargetState = nil
 	pendingSinceClock = 0
+end
+
+local function trackOwnedConnection(conn: RBXScriptConnection): RBXScriptConnection
+	table.insert(ownedConnections, conn)
+	LifecycleManager.TrackConnection(conn, SCOPE_NAME)
+	return conn
+end
+
+local function disconnectOwnedConnections(): ()
+	for i = #ownedConnections, 1, -1 do
+		local conn = ownedConnections[i]
+		ownedConnections[i] = nil
+		if conn then
+			local okConnected, connected = pcall(function()
+				return conn.Connected
+			end)
+			if not okConnected or connected then
+				pcall(function()
+					conn:Disconnect()
+				end)
+			end
+		end
+	end
 end
 
 local function getActiveCamera(): Camera?
@@ -144,6 +174,35 @@ local function measureZoomDistance(cam: Camera, anchorPos: Vector3): number?
 	return (camCf.Position - referencePos).Magnitude
 end
 
+local function computeInitialState(cam: Camera?, anchorPos: Vector3?, previousState: VisorTypes.CameraState): VisorTypes.CameraState
+	if isCameraSuspended(cam, anchorPos) or cam == nil or anchorPos == nil then
+		return "THIRD_PERSON"
+	end
+
+	local distance = measureZoomDistance(cam, anchorPos)
+	if distance == nil then
+		return "THIRD_PERSON"
+	end
+
+	local camCfg = VisorConfig.Camera
+	local enterDist = camCfg.FirstPersonEnterDistance
+	local exitDist = math.max(camCfg.FirstPersonExitDistance, enterDist + 0.05)
+
+	if distance <= enterDist then
+		return "FIRST_PERSON_ACTIVE"
+	end
+
+	if distance >= exitDist then
+		return "THIRD_PERSON"
+	end
+
+	if previousState == "FIRST_PERSON_ACTIVE" or previousState == "ENTERING_FIRST_PERSON" then
+		return "FIRST_PERSON_ACTIVE"
+	end
+
+	return "THIRD_PERSON"
+end
+
 local function evaluateDesiredState(distance: number?): VisorTypes.CameraState?
 	if distance == nil then
 		return nil
@@ -174,11 +233,24 @@ local function evaluateDesiredState(distance: number?): VisorTypes.CameraState?
 end
 
 local function stepDetection(): ()
+	if not isRunning then
+		return
+	end
+
 	local t = nowClock()
 	local camCfg = VisorConfig.Camera
 
 	local cam = getActiveCamera()
 	local anchorPos = getCharacterAnchorPosition(Players.LocalPlayer)
+
+	if isCameraSuspended(cam, anchorPos) then
+		currentAnchorPos = anchorPos
+		clearPendingTransition()
+		if currentState ~= "THIRD_PERSON" then
+			commitState("THIRD_PERSON", t)
+		end
+		return
+	end
 
 	local hadLargeDisplacement = false
 	if anchorPos ~= nil and currentAnchorPos ~= nil then
@@ -193,13 +265,11 @@ local function stepDetection(): ()
 		return
 	end
 
-	if isCameraSuspended(cam, anchorPos) then
-		clearPendingTransition()
-		return
-	end
-
 	if cam == nil or anchorPos == nil then
 		clearPendingTransition()
+		if currentState ~= "THIRD_PERSON" then
+			commitState("THIRD_PERSON", t)
+		end
 		return
 	end
 
@@ -229,12 +299,72 @@ local function stepDetection(): ()
 	end
 end
 
+local function bindLifecycle(): ()
+	disconnectOwnedConnections()
+
+	local heartbeatConn = RunService.Heartbeat:Connect(function()
+		stepDetection()
+	end)
+	trackOwnedConnection(heartbeatConn)
+
+	local cameraChangedConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		clearPendingTransition()
+	end)
+	trackOwnedConnection(cameraChangedConn)
+
+	local player = Players.LocalPlayer
+	if player then
+		local charAddedConn = player.CharacterAdded:Connect(function()
+			clearPendingTransition()
+			currentAnchorPos = nil
+		end)
+		trackOwnedConnection(charAddedConn)
+
+		local charRemovingConn = player.CharacterRemoving:Connect(function()
+			clearPendingTransition()
+			currentAnchorPos = nil
+		end)
+		trackOwnedConnection(charRemovingConn)
+	end
+end
+
+function CameraModeDetector.Start(_self: any?): ()
+	if isRunning then
+		return
+	end
+
+	local cam = getActiveCamera()
+	local anchorPos = getCharacterAnchorPosition(Players.LocalPlayer)
+
+	isRunning = true
+	clearPendingTransition()
+	currentAnchorPos = anchorPos
+	currentState = computeInitialState(cam, anchorPos, currentState)
+	bindLifecycle()
+end
+
+function CameraModeDetector.Stop(_self: any?): ()
+	if not isRunning and #ownedConnections == 0 then
+		clearPendingTransition()
+		return
+	end
+
+	isRunning = false
+	clearPendingTransition()
+	disconnectOwnedConnections()
+end
+
 function CameraModeDetector.SetSuspended(_selfOrFlag: any, maybeFlag: any): ()
 	local flag = if type(_selfOrFlag) == "boolean" then _selfOrFlag else maybeFlag
 	if type(flag) == "boolean" then
 		isSuspended = flag
 		if isSuspended then
 			clearPendingTransition()
+			if isRunning and currentState ~= "THIRD_PERSON" then
+				commitState("THIRD_PERSON", nowClock())
+			elseif not isRunning then
+				currentState = "THIRD_PERSON"
+			end
 		end
 	end
 end
@@ -269,35 +399,6 @@ function CameraModeDetector.OnStateChanged(_selfOrCb: any, maybeCb: any): VisorT
 		subscribers[id] = nil
 	end
 end
-
-local function bindLifecycle(): ()
-	local heartbeatConn = RunService.Heartbeat:Connect(function()
-		stepDetection()
-	end)
-	LifecycleManager.TrackConnection(heartbeatConn, SCOPE_NAME)
-
-	local cameraChangedConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-		clearPendingTransition()
-	end)
-	LifecycleManager.TrackConnection(cameraChangedConn, SCOPE_NAME)
-
-	local player = Players.LocalPlayer
-	if player then
-		local charAddedConn = player.CharacterAdded:Connect(function()
-			clearPendingTransition()
-			currentAnchorPos = nil
-		end)
-		LifecycleManager.TrackConnection(charAddedConn, SCOPE_NAME)
-
-		local charRemovingConn = player.CharacterRemoving:Connect(function()
-			clearPendingTransition()
-			currentAnchorPos = nil
-		end)
-		LifecycleManager.TrackConnection(charRemovingConn, SCOPE_NAME)
-	end
-end
-
-bindLifecycle()
 
 local _contractCheck: VisorTypes.CameraModeDetectorContract = CameraModeDetector
 local _ = _contractCheck
