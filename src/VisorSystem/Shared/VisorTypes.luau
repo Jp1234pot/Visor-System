@@ -18,11 +18,8 @@ export type IdentityRecord = {
 }
 
 export type SnapshotPrimitive = string | number | boolean | nil
-
 export type SnapshotArray = { SnapshotValue }
-
 export type SnapshotDictionary = { [string]: SnapshotValue }
-
 export type SnapshotValue = SnapshotPrimitive | SnapshotArray | SnapshotDictionary
 
 export type SnapshotRecord = {
@@ -32,9 +29,7 @@ export type SnapshotRecord = {
 }
 
 export type LifecycleScope = string
-
 export type DisconnectFn = () -> ()
-
 export type StateChangedCallback = (newState: CameraState, prevState: CameraState) -> ()
 
 export type PreservedModuleRegistry = {
@@ -73,9 +68,9 @@ export type CameraPresentationControllerContract = {
 }
 
 export type VisorShellContract = {
-	Mount: (self: any, parent: Instance) -> (),
+	Mount: (self: any) -> boolean,
 	SetFrameVisible: (self: any, visible: boolean) -> (),
-	SetMode: (self: any, mode: ScanMode) -> (),
+	SetMode: (self: any, mode: ScanMode) -> boolean,
 	Destroy: (self: any) -> (),
 }
 
@@ -87,8 +82,8 @@ export type VisorActivationContract = {
 }
 
 export type SystemBootstrapContract = {
-	Initialize: (self: any) -> (),
-	RestartSystem: (self: any) -> (),
+	Initialize: (self: any) -> boolean,
+	RestartSystem: (self: any) -> boolean,
 	Shutdown: (self: any) -> (),
 }
 
