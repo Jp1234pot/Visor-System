@@ -221,7 +221,7 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 
 	if distanceLabel then
 		distanceLabel.Text = if snapshot.distanceStuds ~= nil
-			then string.format("%d m", math.floor(snapshot.distanceStuds + 0.5))
+			then string.format("%d STUDS", math.floor(snapshot.distanceStuds + 0.5))
 			else ""
 	end
 
