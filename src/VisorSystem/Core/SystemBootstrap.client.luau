@@ -15,6 +15,7 @@ export type Stage1Modules = {
 	CameraPresentationController: any,
 	VisorShell: any,
 	VisorActivation: any,
+	ReticleController: any,
 }
 
 local SystemBootstrap = {}
@@ -27,7 +28,6 @@ local isShutdown: boolean = false
 local hasRecordedInitialRun: boolean = false
 local hasRegisteredPreservedRunCounter: boolean = false
 local presentationActive: boolean = false
-
 local generationToken: number = 0
 local unsubscribePresentation: (() -> ())? = nil
 local cachedModules: Stage1Modules? = nil
@@ -70,19 +70,16 @@ local function getChildModule(folder: Instance?, childName: string): Instance?
 	if not folder then
 		return nil
 	end
-
 	local direct = folder:FindFirstChild(childName)
 	if direct ~= nil then
 		return direct
 	end
-
 	local okWait, waited = pcall(function()
 		return folder:WaitForChild(childName, 3)
 	end)
 	if okWait and waited ~= nil then
 		return waited
 	end
-
 	return nil
 end
 
@@ -117,6 +114,11 @@ local function loadOrderedModules(): Stage1Modules
 		error("SystemBootstrap failed to locate 'VisorSystem/Core' folder", 2)
 	end
 
+	local hudFolder = visorRoot:FindFirstChild("HUD")
+	if not hudFolder then
+		error("SystemBootstrap failed to locate 'VisorSystem/HUD' folder", 2)
+	end
+
 	local visorConfig = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorConfig")
 	local visorTypes = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorTypes")
 	local lifecycleManager = resolveModule(coreFolder, "VisorSystem/Core", "LifecycleManager")
@@ -127,6 +129,7 @@ local function loadOrderedModules(): Stage1Modules
 	local visorActivation = resolveModule(coreFolder, "VisorSystem/Core", "VisorActivation")
 	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
+	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
 
 	return {
 		VisorConfig = visorConfig,
@@ -139,6 +142,7 @@ local function loadOrderedModules(): Stage1Modules
 		CameraPresentationController = cameraPresentationController,
 		VisorShell = visorShell,
 		VisorActivation = visorActivation,
+		ReticleController = reticleController,
 	}
 end
 
@@ -183,37 +187,40 @@ local function applyPresentationState(
 	if presentationActive == active then
 		return
 	end
-
 	presentationActive = active
 
 	if active then
 		modules.VisorShell.SetFrameVisible(true)
+		modules.ReticleController.SetVisible(true)
 		modules.VisorActivation.PlayEnter()
 	else
 		modules.VisorActivation.PlayExit()
+		modules.ReticleController.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
 	end
 end
 
 local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 	presentationActive = false
-
 	local mounted = modules.VisorShell.Mount()
 	if mounted == false then
 		error("SystemBootstrap failed to mount VisorShell", 2)
 	end
-
 	modules.VisorShell.SetFrameVisible(false)
 	modules.VisorActivation.Reset()
+
+	if modules.ReticleController.Start() ~= true then
+		error("SystemBootstrap failed to start ReticleController", 2)
+	end
+
+	modules.ReticleController.SetVisible(false)
 end
 
 local function bindPresentationCallback(modules: Stage1Modules, expectedToken: number): ()
 	disconnectPresentationSubscription()
-
 	local unsub = modules.CameraPresentationController.OnPresentationChanged(function(active: boolean)
 		applyPresentationState(active, modules, expectedToken, true)
 	end)
-
 	if type(unsub) == "function" then
 		unsubscribePresentation = unsub
 	end
@@ -232,13 +239,10 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
-
 	isRunning = false
 	isInitialized = false
 	presentationActive = false
-
 	disconnectPresentationSubscription()
-
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
@@ -250,35 +254,36 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.CameraModeDetector.Stop()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.VisorShell.SetFrameVisible(false)
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
+		pcall(function()
+			modules.ReticleController.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
 		pcall(function()
 			modules.VisorShell.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.LifecycleManager.CleanupAll(true)
 		end)
@@ -309,12 +314,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
-
 	isRunning = false
 	presentationActive = false
-
 	disconnectPresentationSubscription()
-
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
@@ -326,35 +328,36 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.CameraModeDetector.Stop()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.VisorShell.SetFrameVisible(false)
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
+		pcall(function()
+			modules.ReticleController.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
 		pcall(function()
 			modules.VisorShell.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
-
 		pcall(function()
 			modules.LifecycleManager.CleanupAll(true)
 		end)
@@ -366,7 +369,6 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 	isInitialized = false
 	hasRegisteredPreservedRunCounter = false
 	presentationActive = false
-
 	disconnectPresentationSubscription()
 
 	if modules then
@@ -386,6 +388,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 			modules.VisorShell.SetFrameVisible(false)
 		end)
 		pcall(function()
+			modules.ReticleController.Destroy()
+		end)
+		pcall(function()
 			modules.VisorShell.Destroy()
 		end)
 		pcall(function()
@@ -398,9 +403,7 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up because generation became invalid", 2)
 	end
-
 	registerPreservedRunCounter(modules)
-
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after preserved registration", 2)
 	end
@@ -409,20 +412,17 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	local _ = modules.SnapshotSerializer
 
 	ensureInitialShellAndActivationHidden(modules)
-
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after shell/activation setup", 2)
 	end
 
 	modules.CameraModeDetector.Start()
-
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after starting CameraModeDetector", 2)
 	end
 
 	bindPresentationCallback(modules, token)
 	modules.CameraPresentationController.Start()
-
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after starting CameraPresentationController", 2)
 	end
@@ -504,7 +504,6 @@ function SystemBootstrap.RestartSystem(_self: any?): boolean
 		cachedModules = modules
 
 		cleanupRestartRuntime(modules, myToken)
-
 		if expectedTokenMismatchOrShutdown(myToken) then
 			error("SystemBootstrap restart invalidated before bring-up", 2)
 		end
