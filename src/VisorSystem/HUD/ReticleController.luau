@@ -100,25 +100,11 @@ local function buildGui(playerGui: PlayerGui)
 	local thickness = 2
 	local length = 10
 
-	createFrame(center, "Top",
-		UDim2.fromOffset(thickness, length),
-		UDim2.new(0.5, -1, 0, 0), color)
-
-	createFrame(center, "Bottom",
-		UDim2.fromOffset(thickness, length),
-		UDim2.new(0.5, -1, 1, -length), color)
-
-	createFrame(center, "Left",
-		UDim2.fromOffset(length, thickness),
-		UDim2.new(0, 0, 0.5, -1), color)
-
-	createFrame(center, "Right",
-		UDim2.fromOffset(length, thickness),
-		UDim2.new(1, -length, 0.5, -1), color)
-
-	createFrame(center, "Center",
-		UDim2.fromOffset(3, 3),
-		UDim2.new(0.5, -1.5, 0.5, -1.5), color)
+	createFrame(center, "Top", UDim2.fromOffset(thickness, length), UDim2.new(0.5, -1, 0, 0), color)
+	createFrame(center, "Bottom", UDim2.fromOffset(thickness, length), UDim2.new(0.5, -1, 1, -length), color)
+	createFrame(center, "Left", UDim2.fromOffset(length, thickness), UDim2.new(0, 0, 0.5, -1), color)
+	createFrame(center, "Right", UDim2.fromOffset(length, thickness), UDim2.new(1, -length, 0.5, -1), color)
+	createFrame(center, "Center", UDim2.fromOffset(3, 3), UDim2.new(0.5, -1.5, 0.5, -1.5), color)
 
 	local target = createText(
 		container,
@@ -166,7 +152,15 @@ local function ensureGui(): boolean
 
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
 	if not playerGui then
-		return false
+		local okWait, waited = pcall(function()
+			return player:WaitForChild("PlayerGui", 5)
+		end)
+
+		if okWait and typeof(waited) == "Instance" and waited:IsA("PlayerGui") then
+			playerGui = waited
+		else
+			return false
+		end
 	end
 
 	if screenGui and screenGui.Parent == playerGui then
@@ -188,7 +182,6 @@ local function setTextColor(color: Color3)
 	if distanceLabel then
 		distanceLabel.TextColor3 = color
 	end
-
 	if reticle then
 		for _, child in ipairs(reticle:GetChildren()) do
 			if child:IsA("Frame") then
@@ -200,9 +193,7 @@ end
 
 local function renderSnapshot(snapshot: TargetSnapshot)
 	local target = snapshot.targetModel
-	local hasTarget = target ~= nil
-		and snapshot.state ~= "IDLE"
-		and snapshot.state ~= "LOST"
+	local hasTarget = target ~= nil and snapshot.state ~= "IDLE" and snapshot.state ~= "LOST"
 
 	if targetLabel then
 		if target and hasTarget then
@@ -214,22 +205,17 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 
 	if stateLabel then
 		local stateText = snapshot.state
-
 		if snapshot.state == "LOCKED" and not snapshot.onScreen then
 			stateText = "LOCKED / OFFSCREEN"
 		elseif snapshot.state == "TEMPORARILY_OCCLUDED" then
 			stateText = "SIGNAL OBSTRUCTED"
 		elseif snapshot.state == "ACQUIRING" then
-			stateText = string.format(
-				"ACQUIRING %d%%",
-				math.floor(snapshot.acquisitionProgress * 100 + 0.5)
-			)
+			stateText = string.format("ACQUIRING %d%%", math.floor(snapshot.acquisitionProgress * 100 + 0.5))
 		elseif snapshot.state == "LOST" then
 			stateText = "TARGET LOST"
 		elseif snapshot.state == "IDLE" then
 			stateText = "SEARCHING"
 		end
-
 		stateLabel.Text = stateText
 	end
 
@@ -240,11 +226,9 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 	end
 
 	local color = ACTIVE_CONFIG.reticleColor
-
 	if snapshot.state == "LOCKED" then
 		color = ACTIVE_CONFIG.bracketColor
-	elseif snapshot.state == "TEMPORARILY_OCCLUDED"
-		or snapshot.state == "LOST" then
+	elseif snapshot.state == "TEMPORARILY_OCCLUDED" or snapshot.state == "LOST" then
 		color = Color3.fromRGB(255, 105, 90)
 	end
 
@@ -253,7 +237,6 @@ end
 
 function ReticleController.SetVisible(visible: boolean)
 	isVisible = visible
-
 	if screenGui then
 		screenGui.Enabled = visible
 	end
@@ -275,12 +258,7 @@ function ReticleController.Start(): boolean
 		if not isRunning then
 			return
 		end
-
-		local snapshot = TargetLockController.Update(
-			deltaTime,
-			ACTIVE_CONFIG
-		)
-
+		local snapshot = TargetLockController.Update(deltaTime, ACTIVE_CONFIG)
 		renderSnapshot(snapshot)
 	end)
 
@@ -290,27 +268,22 @@ end
 
 function ReticleController.Stop()
 	isRunning = false
-
 	if renderConnection then
 		renderConnection:Disconnect()
 		renderConnection = nil
 	end
-
 	TargetLockController.Release()
 	ReticleController.SetVisible(false)
 end
 
 function ReticleController.Destroy()
 	ReticleController.Stop()
-
 	local gui = screenGui
-
 	screenGui = nil
 	reticle = nil
 	targetLabel = nil
 	stateLabel = nil
 	distanceLabel = nil
-
 	if gui then
 		gui:Destroy()
 	end
