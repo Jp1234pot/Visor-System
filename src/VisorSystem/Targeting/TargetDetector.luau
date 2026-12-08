@@ -12,6 +12,7 @@ local ScanIdentity = require(SharedFolder:WaitForChild("ScanIdentity"))
 type TargetCandidate = Types.TargetCandidate
 
 local Constants = VisorConfigs.Constants
+
 local TargetDetector = {}
 
 local function readBooleanAttribute(
@@ -52,7 +53,6 @@ local function resolveModel(taggedInstance: Instance): (Model?, BasePart?)
 		if focusPart and focusPart:IsA("BasePart") then
 			return model, focusPart
 		end
-
 		return nil, nil
 	end
 
@@ -74,15 +74,18 @@ local function projectPosition(
 	local screenPosition = Vector2.new(viewportPoint.X, viewportPoint.Y)
 	local viewportSize = camera.ViewportSize
 	local centerDelta = (screenPosition - viewportSize * 0.5).Magnitude
-
 	local insideViewport = viewportPoint.X >= 0
 		and viewportPoint.Y >= 0
 		and viewportPoint.X <= viewportSize.X
 		and viewportPoint.Y <= viewportSize.Y
 
-	return visible and viewportPoint.Z > 0 and insideViewport,
-		screenPosition,
-		centerDelta
+	return visible and viewportPoint.Z > 0 and insideViewport, screenPosition, centerDelta
+end
+
+local function isLocalCharacterModel(model: Model): boolean
+	local localPlayer = Players.LocalPlayer
+	local character = if localPlayer then localPlayer.Character else nil
+	return character ~= nil and (model == character or model:IsDescendantOf(character))
 end
 
 local function makeCandidate(
@@ -92,77 +95,47 @@ local function makeCandidate(
 	origin: Vector3,
 	requireOnScreen: boolean
 ): TargetCandidate?
-	if not model:IsDescendantOf(Workspace)
-		or not focusPart:IsDescendantOf(model) then
+	if not model:IsDescendantOf(Workspace) or not focusPart:IsDescendantOf(model) then
 		return nil
 	end
 
-	local worldPosition = focusPart.Position
-	local distanceStuds = (worldPosition - origin).Magnitude
-
-	if distanceStuds > Constants.MAX_ACQUISITION_DISTANCE_STUDS then
-		return nil
-	end
-
-	local onScreen, screenPosition, centerDelta =
-		projectPosition(camera, worldPosition)
+	local worldPos = focusPart.Position
+	local distanceStuds = (worldPos - origin).Magnitude
+	local onScreen, screenPos, centerDelta = projectPosition(camera, worldPos)
 
 	if requireOnScreen and not onScreen then
 		return nil
 	end
 
-	local identity = ScanIdentity.Resolve(model, {
-		position = worldPosition,
-		tag = Constants.TARGET_TAG,
-	})
-
-	-- Spatial fallback identities remain tentative and are never exposed as mergeable keys.
-	local targetKey = if identity.canMerge
-		and not identity.isTentative
-		and identity.id ~= ""
-		then identity.id
-		else nil
+	local identity = ScanIdentity.Resolve(model)
+	local isScannable = readBooleanAttribute(model, "Scannable", true)
+	local isScanned = readBooleanAttribute(model, "Scanned", false)
 
 	return {
-		targetKey = targetKey,
 		model = model,
 		focusPart = focusPart,
+		targetKey = identity.id,
 		displayName = readDisplayName(model),
+		worldPos = worldPos,
+		screenPos = screenPos,
 		distanceStuds = distanceStuds,
-		screenPos = screenPosition,
 		centerDelta = centerDelta,
-		isScannable = readBooleanAttribute(
-			model,
-			"Scannable",
-			Constants.DEFAULT_SCANNABLE
-		),
-		isScanned = readBooleanAttribute(
-			model,
-			"Scanned",
-			Constants.DEFAULT_SCANNED
-		),
-		hasHeatSignature = readBooleanAttribute(
-			model,
-			"HasHeatSignature",
-			Constants.DEFAULT_HEAT_SIGNATURE
-		),
+		onScreen = onScreen,
+		isScannable = isScannable,
+		isScanned = isScanned,
 	}
 end
 
-local function isLocalCharacterModel(model: Model): boolean
-	local localPlayer = Players.LocalPlayer
-	local character = if localPlayer then localPlayer.Character else nil
-	return character ~= nil and model:IsDescendantOf(character)
-end
-
-function TargetDetector.GetCandidates(camera: Camera?): { TargetCandidate }
+function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
 	local activeCamera = camera or Workspace.CurrentCamera
 	if not activeCamera then
-		return {}
+		return nil
 	end
 
 	local origin = activeCamera.CFrame.Position
-	local candidates: { TargetCandidate } = {}
+	local bestCandidate: TargetCandidate? = nil
+	local bestCenterDelta = math.huge
+	local bestDistance = math.huge
 	local seenModels: { [Model]: boolean } = {}
 
 	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
@@ -181,57 +154,57 @@ function TargetDetector.GetCandidates(camera: Camera?): { TargetCandidate }
 				)
 
 				if candidate then
-					table.insert(candidates, candidate)
+					local isBetter = candidate.centerDelta < bestCenterDelta
+						or (
+							candidate.centerDelta == bestCenterDelta
+							and candidate.distanceStuds < bestDistance
+						)
+
+					if isBetter then
+						bestCandidate = candidate
+						bestCenterDelta = candidate.centerDelta
+						bestDistance = candidate.distanceStuds
+					end
 				end
 			end
 		end
 	end
 
-	table.sort(candidates, function(
-		a: TargetCandidate,
-		b: TargetCandidate
-	): boolean
-		if a.centerDelta == b.centerDelta then
-			return a.distanceStuds < b.distanceStuds
-		end
-
-		return a.centerDelta < b.centerDelta
-	end)
-
-	return candidates
+	return bestCandidate
 end
 
--- Retrieves a locked target even when it moves outside the viewport.
--- New acquisition continues to use GetCandidates().
 function TargetDetector.GetCandidateForModel(
-	model: Model,
+	model: Model?,
 	camera: Camera?
 ): TargetCandidate?
-	local activeCamera = camera or Workspace.CurrentCamera
-	if not activeCamera or isLocalCharacterModel(model) then
+	if not model or not model:IsA("Model") then
 		return nil
 	end
 
-	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
-		local taggedModel, focusPart = resolveModel(taggedInstance)
-
-		if taggedModel == model and focusPart then
-			return makeCandidate(
-				model,
-				focusPart,
-				activeCamera,
-				activeCamera.CFrame.Position,
-				false
-			)
-		end
+	local activeCamera = camera or Workspace.CurrentCamera
+	if not activeCamera then
+		return nil
 	end
 
-	return nil
-end
+	if isLocalCharacterModel(model) then
+		return nil
+	end
 
-function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
-	local candidates = TargetDetector.GetCandidates(camera)
-	return candidates[1]
+	local focusPart = model.PrimaryPart
+		or model:FindFirstChild("HumanoidRootPart", true) :: BasePart?
+		or model:FindFirstChildWhichIsA("BasePart", true)
+
+	if not focusPart or not focusPart:IsA("BasePart") then
+		return nil
+	end
+
+	return makeCandidate(
+		model,
+		focusPart,
+		activeCamera,
+		activeCamera.CFrame.Position,
+		false
+	)
 end
 
 return TargetDetector
