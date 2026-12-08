@@ -14,11 +14,11 @@ type VisorConfig = Types.VisorConfig
 type LockStateListener = Types.LockStateListener
 
 local Constants = VisorConfigs.Constants
+
 local TargetLockController = {}
 
 local state: Types.TargetLockState = "IDLE"
 local currentCandidate: TargetCandidate? = nil
-
 local acquisitionElapsed = 0
 local lostElapsed = 0
 local scanState: Types.ScanState = "IDLE"
@@ -31,7 +31,6 @@ local function isCandidateInstanceUsable(candidate: TargetCandidate): boolean
 		return candidate.model:IsDescendantOf(Workspace)
 			and candidate.focusPart:IsDescendantOf(candidate.model)
 	end)
-
 	return ok and usable
 end
 
@@ -43,7 +42,6 @@ local function isOnScreen(candidate: TargetCandidate, camera: Camera?): boolean
 	local ok, onScreen = pcall(function()
 		local point, visible = camera:WorldToViewportPoint(candidate.focusPart.Position)
 		local size = camera.ViewportSize
-
 		return visible
 			and point.Z > 0
 			and point.X >= 0
@@ -57,7 +55,6 @@ end
 
 local function isOccluded(candidate: TargetCandidate): boolean
 	local camera = Workspace.CurrentCamera
-
 	if not camera or not isCandidateInstanceUsable(candidate) then
 		return true
 	end
@@ -72,15 +69,12 @@ local function isOccluded(candidate: TargetCandidate): boolean
 
 	local origin = camera.CFrame.Position
 	local direction = candidate.focusPart.Position - origin
-
 	if direction.Magnitude <= 0 then
 		return false
 	end
 
 	local result = Workspace:Raycast(origin, direction, params)
-
-	return result ~= nil
-		and not result.Instance:IsDescendantOf(candidate.model)
+	return result ~= nil and not result.Instance:IsDescendantOf(candidate.model)
 end
 
 local function makeSnapshot(): TargetSnapshot
@@ -96,10 +90,7 @@ local function makeSnapshot(): TargetSnapshot
 	if candidate and usable then
 		local ok, values = pcall(function()
 			local position = candidate.focusPart.Position
-			local projected = camera
-				and camera:WorldToViewportPoint(position)
-				or nil
-
+			local projected = camera and camera:WorldToViewportPoint(position) or nil
 			return {
 				worldPosition = position,
 				screenPosition = if projected
@@ -142,17 +133,14 @@ end
 
 local function publish(): TargetSnapshot
 	local snapshot = makeSnapshot()
-
 	for listener in pairs(listeners) do
 		task.spawn(function()
 			local ok, err = pcall(listener, snapshot)
-
 			if not ok then
 				warn("[VisorSystem] Target lock listener failed:", err)
 			end
 		end)
 	end
-
 	return snapshot
 end
 
@@ -172,10 +160,7 @@ local function enterLostState(): ()
 	scanProgress = 0
 end
 
-local function sameTarget(
-	a: TargetCandidate?,
-	b: TargetCandidate?
-): boolean
+local function sameTarget(a: TargetCandidate?, b: TargetCandidate?): boolean
 	return a ~= nil and b ~= nil and a.model == b.model
 end
 
@@ -193,7 +178,6 @@ function TargetLockController.Subscribe(listener: LockStateListener): () -> ()
 	task.spawn(function()
 		if listeners[listener] then
 			local ok, err = pcall(listener, makeSnapshot())
-
 			if not ok then
 				warn("[VisorSystem] Target lock listener failed:", err)
 			end
@@ -201,12 +185,10 @@ function TargetLockController.Subscribe(listener: LockStateListener): () -> ()
 	end)
 
 	local connected = true
-
 	return function()
 		if not connected then
 			return
 		end
-
 		connected = false
 		listeners[listener] = nil
 	end
@@ -217,33 +199,27 @@ function TargetLockController.Release(): TargetSnapshot
 	return publish()
 end
 
-function TargetLockController.Update(
-	deltaTime: number,
-	visorConfig: VisorConfig
-): TargetSnapshot
-	local dt = if deltaTime == deltaTime and deltaTime > 0
-		then math.min(deltaTime, 0.25)
-		else 0
+function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig): TargetSnapshot
+	local dt = if deltaTime == deltaTime and deltaTime > 0 then math.min(deltaTime, 0.25) else 0
 
 	if not visorConfig.allowsLockOn then
 		if state ~= "IDLE" then
 			clearTarget()
 			return publish()
 		end
-
 		return makeSnapshot()
 	end
 
 	-- Keep LOST observable for its configured reset interval.
 	if state == "LOST" then
 		lostElapsed += dt
-
 		if lostElapsed >= Constants.LOST_RESET_SECONDS then
 			clearTarget()
 		end
-
 		return publish()
 	end
+
+	local startedAcquisition = false
 
 	if state == "IDLE" then
 		local best = TargetDetector.GetBestCandidate()
@@ -255,10 +231,15 @@ function TargetLockController.Update(
 		currentCandidate = best
 		acquisitionElapsed = 0
 		state = "ACQUIRING"
+		startedAcquisition = true
 	end
 
 	if state == "ACQUIRING" then
-		local best = TargetDetector.GetBestCandidate()
+		-- Reuse the candidate already discovered during this update.
+		-- Only perform another full search on subsequent updates.
+		local best = if startedAcquisition
+			then currentCandidate
+			else TargetDetector.GetBestCandidate()
 
 		if not best then
 			clearTarget()
@@ -284,14 +265,12 @@ function TargetLockController.Update(
 
 	if state == "LOCKED" or state == "TEMPORARILY_OCCLUDED" then
 		local previous = currentCandidate
-
 		if not previous then
 			enterLostState()
 			return publish()
 		end
 
 		local refreshed = TargetDetector.GetCandidateForModel(previous.model)
-
 		if not refreshed then
 			enterLostState()
 			return publish()
@@ -302,7 +281,6 @@ function TargetLockController.Update(
 		if isOccluded(refreshed) then
 			state = "TEMPORARILY_OCCLUDED"
 			lostElapsed += dt
-
 			if lostElapsed >= Constants.OCCLUSION_GRACE_SECONDS then
 				enterLostState()
 			end
