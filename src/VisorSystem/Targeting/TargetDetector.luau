@@ -58,7 +58,6 @@ local function resolveModel(taggedInstance: Instance): (Model?, BasePart?)
 
 	if taggedInstance:IsA("BasePart") then
 		local model = taggedInstance:FindFirstAncestorOfClass("Model")
-
 		if model then
 			return model, taggedInstance
 		end
@@ -67,15 +66,14 @@ local function resolveModel(taggedInstance: Instance): (Model?, BasePart?)
 	return nil, nil
 end
 
-local function isOnScreen(
+local function projectPosition(
 	camera: Camera,
 	worldPosition: Vector3
 ): (boolean, Vector2, number)
 	local viewportPoint, visible = camera:WorldToViewportPoint(worldPosition)
 	local screenPosition = Vector2.new(viewportPoint.X, viewportPoint.Y)
 	local viewportSize = camera.ViewportSize
-	local center = viewportSize * 0.5
-	local centerDelta = (screenPosition - center).Magnitude
+	local centerDelta = (screenPosition - viewportSize * 0.5).Magnitude
 
 	local insideViewport = viewportPoint.X >= 0
 		and viewportPoint.Y >= 0
@@ -91,7 +89,8 @@ local function makeCandidate(
 	model: Model,
 	focusPart: BasePart,
 	camera: Camera,
-	origin: Vector3
+	origin: Vector3,
+	requireOnScreen: boolean
 ): TargetCandidate?
 	if not model:IsDescendantOf(Workspace)
 		or not focusPart:IsDescendantOf(model) then
@@ -106,9 +105,9 @@ local function makeCandidate(
 	end
 
 	local onScreen, screenPosition, centerDelta =
-		isOnScreen(camera, worldPosition)
+		projectPosition(camera, worldPosition)
 
-	if not onScreen then
+	if requireOnScreen and not onScreen then
 		return nil
 	end
 
@@ -117,7 +116,7 @@ local function makeCandidate(
 		tag = Constants.TARGET_TAG,
 	})
 
-	-- Tentative spatial identities must never become mergeable target keys.
+	-- Spatial fallback identities remain tentative and are never exposed as mergeable keys.
 	local targetKey = if identity.canMerge
 		and not identity.isTentative
 		and identity.id ~= ""
@@ -150,34 +149,35 @@ local function makeCandidate(
 	}
 end
 
+local function isLocalCharacterModel(model: Model): boolean
+	local localPlayer = Players.LocalPlayer
+	local character = if localPlayer then localPlayer.Character else nil
+	return character ~= nil and model:IsDescendantOf(character)
+end
+
 function TargetDetector.GetCandidates(camera: Camera?): { TargetCandidate }
 	local activeCamera = camera or Workspace.CurrentCamera
-
 	if not activeCamera then
 		return {}
 	end
 
-	local localPlayer = Players.LocalPlayer
-	local character = if localPlayer then localPlayer.Character else nil
 	local origin = activeCamera.CFrame.Position
-
 	local candidates: { TargetCandidate } = {}
 	local seenModels: { [Model]: boolean } = {}
 
-	for _, taggedInstance in ipairs(
-		CollectionService:GetTagged(Constants.TARGET_TAG)
-	) do
+	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
 		local model, focusPart = resolveModel(taggedInstance)
 
 		if model and focusPart and not seenModels[model] then
 			seenModels[model] = true
 
-			if character == nil or not model:IsDescendantOf(character) then
+			if not isLocalCharacterModel(model) then
 				local candidate = makeCandidate(
 					model,
 					focusPart,
 					activeCamera,
-					origin
+					origin,
+					true
 				)
 
 				if candidate then
@@ -199,6 +199,34 @@ function TargetDetector.GetCandidates(camera: Camera?): { TargetCandidate }
 	end)
 
 	return candidates
+end
+
+-- Retrieves a locked target even when it moves outside the viewport.
+-- New acquisition continues to use GetCandidates().
+function TargetDetector.GetCandidateForModel(
+	model: Model,
+	camera: Camera?
+): TargetCandidate?
+	local activeCamera = camera or Workspace.CurrentCamera
+	if not activeCamera or isLocalCharacterModel(model) then
+		return nil
+	end
+
+	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
+		local taggedModel, focusPart = resolveModel(taggedInstance)
+
+		if taggedModel == model and focusPart then
+			return makeCandidate(
+				model,
+				focusPart,
+				activeCamera,
+				activeCamera.CFrame.Position,
+				false
+			)
+		end
+	end
+
+	return nil
 end
 
 function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
