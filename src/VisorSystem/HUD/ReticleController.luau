@@ -1,7 +1,6 @@
 --!strict
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
 local VisorSystemFolder = script.Parent.Parent
 local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
@@ -29,7 +28,11 @@ local distanceLabel: TextLabel? = nil
 
 local isRunning = false
 local isVisible = false
-local renderConnection: RBXScriptConnection? = nil
+
+local runGeneration = 0
+local updateThread: thread? = nil
+
+local UPDATE_INTERVAL_SECONDS = 0.1
 
 local function createFrame(
 	parent: Instance,
@@ -236,9 +239,16 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 end
 
 function ReticleController.SetVisible(visible: boolean)
+	local wasVisible = isVisible
 	isVisible = visible
+
 	if screenGui then
 		screenGui.Enabled = visible
+	end
+
+	-- Do not retain a target while the visor is hidden.
+	if wasVisible and not visible then
+		TargetLockController.Release()
 	end
 end
 
@@ -254,24 +264,46 @@ function ReticleController.Start(): boolean
 	isRunning = true
 	ReticleController.SetVisible(isVisible)
 
-	renderConnection = RunService.RenderStepped:Connect(function(deltaTime)
-		if not isRunning then
-			return
+	runGeneration += 1
+	local thisGeneration = runGeneration
+
+	local thread = task.spawn(function()
+		while isRunning and runGeneration == thisGeneration do
+			local deltaTime = task.wait(UPDATE_INTERVAL_SECONDS)
+
+			-- Stop this scheduler if it has been superseded.
+			if not isRunning or runGeneration ~= thisGeneration then
+				break
+			end
+
+			-- Avoid target detection, raycasting, and HUD updates
+			-- while the visor is not being presented.
+			if isVisible then
+				local snapshot = TargetLockController.Update(
+					deltaTime,
+					ACTIVE_CONFIG
+				)
+
+				renderSnapshot(snapshot)
+			end
 		end
-		local snapshot = TargetLockController.Update(deltaTime, ACTIVE_CONFIG)
-		renderSnapshot(snapshot)
+
+		if runGeneration == thisGeneration then
+			updateThread = nil
+		end
 	end)
 
-	LifecycleManager.TrackConnection(renderConnection, SCOPE)
+	updateThread = thread
+	LifecycleManager.TrackThread(thread, SCOPE)
+
 	return true
 end
 
 function ReticleController.Stop()
 	isRunning = false
-	if renderConnection then
-		renderConnection:Disconnect()
-		renderConnection = nil
-	end
+	runGeneration += 1
+	updateThread = nil
+
 	TargetLockController.Release()
 	ReticleController.SetVisible(false)
 end
