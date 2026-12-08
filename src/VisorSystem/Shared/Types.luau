@@ -1,10 +1,7 @@
-
 --!strict
 
 export type VisorId = "Combat" | "Thermal" | "Scan"
-
 export type CameraAimMode = "StandardLockOn" | "FreeAimLockOn"
-
 export type TargetLockState =
 	"IDLE"
 	| "CANDIDATE"
@@ -13,8 +10,22 @@ export type TargetLockState =
 	| "TEMPORARILY_OCCLUDED"
 	| "LOST"
 	| "RELEASED"
-
 export type ScanState = "IDLE" | "SCANNING" | "COMPLETED"
+
+export type TargetProperties = {
+	hasHealth: boolean,
+	health: number?,
+	maxHealth: number?,
+	isAlive: boolean?,
+
+	isMoving: boolean?,
+	velocity: Vector3?,
+
+	isAnchored: boolean?,
+	hasHumanoid: boolean,
+	isPlayer: boolean,
+	isNPC: boolean?,
+}
 
 export type TargetCandidate = {
 	targetKey: string?,
@@ -27,6 +38,7 @@ export type TargetCandidate = {
 	isScannable: boolean,
 	isScanned: boolean,
 	hasHeatSignature: boolean,
+	properties: TargetProperties,
 }
 
 export type TargetSnapshot = {
@@ -43,6 +55,7 @@ export type TargetSnapshot = {
 	scanState: ScanState,
 	scanProgress: number,
 	acquisitionProgress: number,
+	targetProperties: TargetProperties?,
 }
 
 export type VisorConfig = {
@@ -62,7 +75,6 @@ export type VisorConfig = {
 
 export type LockStateListener = (snapshot: TargetSnapshot) -> ()
 export type VisorChangeListener = (config: VisorConfig, previousId: VisorId?) -> ()
-
 export type AnimationEventKind =
 	"AcquireStart"
 	| "LockConfirmed"
