@@ -86,6 +86,9 @@ local function makeSnapshot(): TargetSnapshot
 	local screenPosition: Vector2? = nil
 	local distanceStuds: number? = nil
 	local onScreen = false
+	local targetProperties = if usable and candidate
+		then candidate.properties
+		else nil
 
 	if candidate and usable then
 		local ok, values = pcall(function()
@@ -128,6 +131,7 @@ local function makeSnapshot(): TargetSnapshot
 			0,
 			1
 		),
+		targetProperties = targetProperties,
 	}
 end
 
