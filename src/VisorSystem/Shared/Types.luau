@@ -27,21 +27,22 @@ export type TargetProperties = {
 	isNPC: boolean?,
 }
 
--- Finds the character/object and the specific part to lock onto.
--- If this object shouldn't be targeted, just return nothing (nil, nil).
+-- Lets you decide how Visor-System identifies a target
+-- and which part of its model should be used as the focus.
+-- Return nil, nil if the instance cannot be resolved.
 export type TargetResolver = (
 	taggedInstance: Instance
 ) -> (Model?, BasePart?)
 
--- Lets you feed in your own custom stats or info for a target.
--- If return nothing (in coding its term is usually refered to nil), Visor-System will just grab the standard info.
+-- Lets you provide target information using your own rig or data structure.
+-- Return nil to let Visor-System use its default property collector.
 export type TargetPropertyProvider = (
 	model: Model,
 	focusPart: BasePart
 ) -> TargetProperties?
 
--- Extra settings are only for custom characters or objects instead of default ones, try leaning more into codings
--- You should be able to use one, both, or neither of them.
+-- Optional integrations for developers using custom target setups.
+-- You can provide either integration independently, or use both.
 export type TargetIntegration = {
 	resolver: TargetResolver?,
 	propertyProvider: TargetPropertyProvider?,
