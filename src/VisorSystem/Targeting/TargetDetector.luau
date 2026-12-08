@@ -95,34 +95,59 @@ local function makeCandidate(
 	origin: Vector3,
 	requireOnScreen: boolean
 ): TargetCandidate?
-	if not model:IsDescendantOf(Workspace) or not focusPart:IsDescendantOf(model) then
+	if not model:IsDescendantOf(Workspace)
+		or not focusPart:IsDescendantOf(model) then
 		return nil
 	end
 
-	local worldPos = focusPart.Position
-	local distanceStuds = (worldPos - origin).Magnitude
-	local onScreen, screenPos, centerDelta = projectPosition(camera, worldPos)
+	local worldPosition = focusPart.Position
+	local distanceStuds = (worldPosition - origin).Magnitude
+
+	if distanceStuds > Constants.MAX_ACQUISITION_DISTANCE_STUDS then
+		return nil
+	end
+
+	local onScreen, screenPosition, centerDelta =
+		projectPosition(camera, worldPosition)
 
 	if requireOnScreen and not onScreen then
 		return nil
 	end
 
-	local identity = ScanIdentity.Resolve(model)
-	local isScannable = readBooleanAttribute(model, "Scannable", true)
-	local isScanned = readBooleanAttribute(model, "Scanned", false)
+	local identity = ScanIdentity.Resolve(model, {
+		position = worldPosition,
+		tag = Constants.TARGET_TAG,
+	})
+
+	local targetKey = if identity.canMerge
+		and not identity.isTentative
+		and identity.id ~= ""
+		then identity.id
+		else nil
 
 	return {
+		targetKey = targetKey,
 		model = model,
 		focusPart = focusPart,
-		targetKey = identity.id,
 		displayName = readDisplayName(model),
-		worldPos = worldPos,
-		screenPos = screenPos,
 		distanceStuds = distanceStuds,
+		screenPos = screenPosition,
 		centerDelta = centerDelta,
-		onScreen = onScreen,
-		isScannable = isScannable,
-		isScanned = isScanned,
+		isScannable = readBooleanAttribute(
+			model,
+			"Scannable",
+			Constants.DEFAULT_SCANNABLE
+		),
+		isScanned = readBooleanAttribute(
+			model,
+			"Scanned",
+			Constants.DEFAULT_SCANNED
+		),
+		hasHeatSignature = readBooleanAttribute(
+			model,
+			"HasHeatSignature",
+			Constants.DEFAULT_HEAT_SIGNATURE
+		),
 	}
 end
 
