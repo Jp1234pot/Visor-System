@@ -8,6 +8,9 @@ local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local ScanIdentity = require(SharedFolder:WaitForChild("ScanIdentity"))
+local TargetPropertyCollector = require(
+	script.Parent:WaitForChild("TargetPropertyCollector")
+)
 
 type TargetCandidate = Types.TargetCandidate
 
@@ -125,6 +128,8 @@ local function makeCandidate(
 		then identity.id
 		else nil
 
+	local properties = TargetPropertyCollector.Collect(model, focusPart)
+
 	return {
 		targetKey = targetKey,
 		model = model,
@@ -148,6 +153,7 @@ local function makeCandidate(
 			"HasHeatSignature",
 			Constants.DEFAULT_HEAT_SIGNATURE
 		),
+		properties = properties,
 	}
 end
 
