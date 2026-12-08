@@ -212,14 +212,11 @@ function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
 	local bestCandidate: TargetCandidate? = nil
 	local bestCenterDelta = math.huge
 	local bestDistance = math.huge
-	local seenModels: { [Model]: boolean } = {}
 
 	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
 		local model, focusPart = resolveModel(taggedInstance)
 
-		if model and focusPart and not seenModels[model] then
-			seenModels[model] = true
-
+		if model and focusPart then
 			if not isLocalCharacterModel(model) then
 				local candidate = makeCandidate(
 					model,
