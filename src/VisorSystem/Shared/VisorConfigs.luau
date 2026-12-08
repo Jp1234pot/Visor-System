@@ -1,7 +1,6 @@
 --!strict
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Types = require(ReplicatedStorage.VisorSystem.Shared.Types)
+local Types = require(script.Parent:WaitForChild("Types"))
 
 export type SystemConstants = {
 	TARGET_TAG: string,
