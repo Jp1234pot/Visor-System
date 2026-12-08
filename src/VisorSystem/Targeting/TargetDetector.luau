@@ -46,23 +46,68 @@ local function readDisplayName(model: Model): string
 	return model.Name
 end
 
+local function resolveFocusPart(model: Model): BasePart?
+	local primaryPart = model.PrimaryPart
+	if primaryPart then
+		return primaryPart
+	end
+
+	local rootPart = model:FindFirstChild("HumanoidRootPart", true)
+	if rootPart and rootPart:IsA("BasePart") then
+		return rootPart
+	end
+
+	return model:FindFirstChildWhichIsA("BasePart", true)
+end
+
 local function resolveModel(taggedInstance: Instance): (Model?, BasePart?)
 	if taggedInstance:IsA("Model") then
 		local model = taggedInstance
-		local focusPart = model.PrimaryPart
-			or model:FindFirstChild("HumanoidRootPart", true) :: BasePart?
-			or model:FindFirstChildWhichIsA("BasePart", true)
+		local focusPart = resolveFocusPart(model)
 
-		if focusPart and focusPart:IsA("BasePart") then
-			return model, focusPart
-		end
-		return nil, nil
+		return model, focusPart
 	end
 
+	local targetPart: BasePart? = nil
+
 	if taggedInstance:IsA("BasePart") then
-		local model = taggedInstance:FindFirstAncestorOfClass("Model")
+		targetPart = taggedInstance
+
+	elseif taggedInstance:IsA("Attachment") then
+		local parent = taggedInstance.Parent
+
+		if parent and parent:IsA("BasePart") then
+			targetPart = parent
+		end
+
+	elseif taggedInstance:IsA("BillboardGui") then
+		local adornee = taggedInstance.Adornee
+
+		if adornee and adornee:IsA("BasePart") then
+			targetPart = adornee
+
+		elseif adornee and adornee:IsA("Attachment") then
+			local parent = adornee.Parent
+
+			if parent and parent:IsA("BasePart") then
+				targetPart = parent
+			end
+		end
+
+		if not targetPart then
+			local parent = taggedInstance.Parent
+
+			if parent and parent:IsA("BasePart") then
+				targetPart = parent
+			end
+		end
+	end
+
+	if targetPart then
+		local model = targetPart:FindFirstAncestorOfClass("Model")
+
 		if model then
-			return model, taggedInstance
+			return model, targetPart
 		end
 	end
 
@@ -221,21 +266,21 @@ function TargetDetector.GetCandidateForModel(
 		return nil
 	end
 
-	local focusPart = model.PrimaryPart
-		or model:FindFirstChild("HumanoidRootPart", true) :: BasePart?
-		or model:FindFirstChildWhichIsA("BasePart", true)
+	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
+		local resolvedModel, focusPart = resolveModel(taggedInstance)
 
-	if not focusPart or not focusPart:IsA("BasePart") then
-		return nil
+		if resolvedModel == model and focusPart then
+			return makeCandidate(
+				model,
+				focusPart,
+				activeCamera,
+				activeCamera.CFrame.Position,
+				false
+			)
+		end
 	end
 
-	return makeCandidate(
-		model,
-		focusPart,
-		activeCamera,
-		activeCamera.CFrame.Position,
-		false
-	)
+	return nil
 end
 
 return TargetDetector
