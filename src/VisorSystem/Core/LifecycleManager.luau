@@ -22,6 +22,10 @@ local ALLOWED_SCOPES: { [string]: boolean } = {
 }
 
 local scopeBuckets: { [string]: ScopeBucket } = {}
+-- Cleanup callbacks persist across cleanup passes until explicitly unregistered.
+local scopeCleanupCallbacks: { [string]: { [() -> ()]: boolean } } = {}
+local pendingCleanupCallbacks: { [string]: { [() -> ()]: boolean } } = {}
+local activeCleanupScopes: { [string]: boolean } = {}
 local preservedRegistry: { [string]: unknown } = {}
 
 local function createEmptyBucket(): ScopeBucket
@@ -42,6 +46,8 @@ end
 
 local function getOrCreateBucket(scopeName: string): ScopeBucket
 	local bucket = scopeBuckets[scopeName]
+	-- If this scope is currently being cleaned, new resources enter
+	-- a separate bucket and wait for its next cleanup pass.
 	if not bucket then
 		bucket = createEmptyBucket()
 		scopeBuckets[scopeName] = bucket
@@ -63,65 +69,258 @@ local function removeFromAllBuckets(kind: "connection" | "thread" | "tween" | "i
 	end
 end
 
-local function disconnectSafely(conn: RBXScriptConnection): ()
+local function disconnectSafely(scopeName: string, conn: RBXScriptConnection): ()
 	local okConnected, isConnected = pcall(function()
 		return conn.Connected
 	end)
 	if okConnected and isConnected == false then
 		return
 	end
-	pcall(function()
+	local ok, err = pcall(function()
 		conn:Disconnect()
 	end)
+	if not ok then
+		warn(
+			string.format(
+				"[LifecycleManager] [connection] Failed to disconnect in scope '%s': %s",
+				scopeName,
+				tostring(err)
+			)
+		)
+	end
 end
 
-local function cancelThreadSafely(co: thread): ()
+local function cancelThreadSafely(scopeName: string, co: thread): ()
 	local okStatus, status = pcall(coroutine.status, co)
-	if not okStatus or status == "dead" then
+	if not okStatus then
+		warn(
+			string.format(
+				"[LifecycleManager] [thread] Failed to inspect status in scope '%s': %s",
+				scopeName,
+				tostring(status)
+			)
+		)
+		return
+	end
+	if status == "dead" then
 		return
 	end
 	if coroutine.running() == co then
 		return
 	end
 	if status == "suspended" or status == "normal" then
-		pcall(task.cancel, co)
+		local ok, err = pcall(task.cancel, co)
+		if not ok then
+			warn(
+				string.format(
+					"[LifecycleManager] [thread] Failed to cancel in scope '%s': %s",
+					scopeName,
+					tostring(err)
+				)
+			)
+		end
 	end
 end
 
-local function cleanupTweenSafely(tween: Tween): ()
-	pcall(function()
+local function cleanupTweenSafely(scopeName: string, tween: Tween): ()
+	local okCancel, cancelErr = pcall(function()
 		tween:Cancel()
 	end)
-	pcall(function()
+	if not okCancel then
+		warn(
+			string.format(
+				"[LifecycleManager] [tween] Failed to cancel in scope '%s': %s",
+				scopeName,
+				tostring(cancelErr)
+			)
+		)
+	end
+
+	local okDestroy, destroyErr = pcall(function()
 		tween:Destroy()
 	end)
+	if not okDestroy then
+		warn(
+			string.format(
+				"[LifecycleManager] [tween] Failed to destroy in scope '%s': %s",
+				scopeName,
+				tostring(destroyErr)
+			)
+		)
+	end
 end
 
-local function cleanupInstanceSafely(inst: Instance): ()
-	pcall(function()
+local function cleanupInstanceSafely(scopeName: string, inst: Instance): ()
+	local ok, err = pcall(function()
 		inst:Destroy()
 	end)
+	if not ok then
+		warn(
+			string.format(
+				"[LifecycleManager] [instance] Failed to destroy in scope '%s': %s",
+				scopeName,
+				tostring(err)
+			)
+		)
+	end
 end
 
-local function flushBucket(bucket: ScopeBucket): ()
+local function getOrCreateCleanupSet(
+	registry: { [string]: { [() -> ()]: boolean } },
+	scopeName: string
+): { [() -> ()]: boolean }
+	local callbacks = registry[scopeName]
+
+	if not callbacks then
+		callbacks = {}
+		registry[scopeName] = callbacks
+	end
+
+	return callbacks
+end
+
+local function promotePendingCleanupCallbacks(scopeName: string): ()
+	local pending = pendingCleanupCallbacks[scopeName]
+	if not pending then
+		return
+	end
+
+	local snapshot: { () -> () } = {}
+	for callback in pairs(pending) do
+		table.insert(snapshot, callback)
+	end
+
+	if #snapshot == 0 then
+		if next(pending) == nil then
+			pendingCleanupCallbacks[scopeName] = nil
+		end
+		return
+	end
+
+	local target = getOrCreateCleanupSet(scopeCleanupCallbacks, scopeName)
+
+	for _, callback in ipairs(snapshot) do
+		local ok, err = pcall(function()
+			target[callback] = true
+		end)
+		if ok then
+			pending[callback] = nil
+		else
+			warn(
+				string.format(
+					"[LifecycleManager] [pendingCallback] Failed to promote in scope '%s': %s",
+					scopeName,
+					tostring(err)
+				)
+			)
+		end
+	end
+
+	if next(pending) == nil then
+		pendingCleanupCallbacks[scopeName] = nil
+	end
+end
+
+local function flushBucketResources(scopeName: string, bucket: ScopeBucket): ()
 	for conn in pairs(bucket.connections) do
 		bucket.connections[conn] = nil
-		disconnectSafely(conn)
+		disconnectSafely(scopeName, conn)
 	end
 
 	for co in pairs(bucket.threads) do
 		bucket.threads[co] = nil
-		cancelThreadSafely(co)
+		cancelThreadSafely(scopeName, co)
 	end
 
 	for tween in pairs(bucket.tweens) do
 		bucket.tweens[tween] = nil
-		cleanupTweenSafely(tween)
+		cleanupTweenSafely(scopeName, tween)
 	end
 
 	for inst in pairs(bucket.instances) do
 		bucket.instances[inst] = nil
-		cleanupInstanceSafely(inst)
+		cleanupInstanceSafely(scopeName, inst)
+	end
+end
+
+local function runCleanupCallbacksSnapshot(scopeName: string): ()
+	local callbacks = scopeCleanupCallbacks[scopeName]
+	if not callbacks then
+		return
+	end
+
+	local snapshot: { () -> () } = {}
+	for callback in pairs(callbacks) do
+		table.insert(snapshot, callback)
+	end
+
+	for _, callback in ipairs(snapshot) do
+		local currentSet = scopeCleanupCallbacks[scopeName]
+		if currentSet and currentSet[callback] then
+			local ok, err = pcall(callback)
+			if not ok then
+				warn(
+					string.format(
+						"[LifecycleManager] [cleanupCallback] Failed in scope '%s': %s",
+						scopeName,
+						tostring(err)
+					)
+				)
+			end
+		end
+	end
+end
+
+local function finalizeScopeCleanupPass(scopeName: string): ()
+	local okPromote, promoteErr = pcall(promotePendingCleanupCallbacks, scopeName)
+
+	if not okPromote then
+		warn(
+			string.format(
+				"[LifecycleManager] [finalization] Failed to promote pending callbacks in scope '%s': %s",
+				scopeName,
+				tostring(promoteErr)
+			)
+		)
+	end
+
+	-- Keep the scope active until pending callback promotion finishes.
+	activeCleanupScopes[scopeName] = nil
+end
+
+local function executeScopeCleanupPass(scopeName: string): ()
+	if activeCleanupScopes[scopeName] then
+		return
+	end
+
+	activeCleanupScopes[scopeName] = true
+
+	local bucket = scopeBuckets[scopeName]
+	if bucket then
+		scopeBuckets[scopeName] = nil
+	end
+
+	local unexpectedError: unknown = nil
+	local ok = xpcall(function()
+		if bucket then
+			flushBucketResources(scopeName, bucket)
+		end
+		runCleanupCallbacksSnapshot(scopeName)
+	end, function(err: unknown)
+		unexpectedError = err
+		return err
+	end)
+
+	finalizeScopeCleanupPass(scopeName)
+
+	if not ok then
+		warn(
+			string.format(
+				"[LifecycleManager] [cleanupPass] Unexpected error in scope '%s': %s",
+				scopeName,
+				tostring(unexpectedError)
+			)
+		)
 	end
 end
 
@@ -175,6 +374,38 @@ function LifecycleManager.TrackThread(
 	local bucket = getOrCreateBucket(normalizeScope(scopeArg))
 	bucket.threads[co] = true
 	return co
+end
+
+function LifecycleManager.UntrackThread(
+	_selfOrThread: any,
+	threadOrScope: thread | VisorTypes.LifecycleScope?,
+	maybeScope: VisorTypes.LifecycleScope?
+): ()
+	local co: thread?
+	local scopeArg: VisorTypes.LifecycleScope?
+
+	if type(_selfOrThread) == "thread" then
+		co = _selfOrThread
+		scopeArg = threadOrScope :: VisorTypes.LifecycleScope?
+	else
+		co = if type(threadOrScope) == "thread" then threadOrScope else nil
+		scopeArg = maybeScope
+	end
+
+	if type(co) ~= "thread" then
+		return
+	end
+
+	if scopeArg ~= nil then
+		local bucket = scopeBuckets[normalizeScope(scopeArg)]
+		if bucket then
+			bucket.threads[co] = nil
+		end
+	else
+		for _, bucket in pairs(scopeBuckets) do
+			bucket.threads[co] = nil
+		end
+	end
 end
 
 function LifecycleManager.TrackTween(
@@ -256,22 +487,57 @@ function LifecycleManager.GetPreserved(_selfOrName: any, maybeName: any): unknow
 	return preservedRegistry[name]
 end
 
+function LifecycleManager.OnScopeCleanup(
+	_selfOrScope: any,
+	scopeOrCallback: any,
+	maybeCallback: (() -> ())?
+): () -> ()
+	local scope: VisorTypes.LifecycleScope?
+	local callback: (() -> ())?
+
+	if _selfOrScope == LifecycleManager then
+		-- Colon call: LifecycleManager:OnScopeCleanup(scope, callback)
+		scope = scopeOrCallback
+		callback = maybeCallback
+	else
+		-- Dot call: LifecycleManager.OnScopeCleanup(scope, callback)
+		scope = _selfOrScope
+		callback = scopeOrCallback
+	end
+
+	if type(callback) ~= "function" then
+		return function() end
+	end
+
+	local scopeName = normalizeScope(scope)
+	local targetRegistry = if activeCleanupScopes[scopeName]
+		then pendingCleanupCallbacks
+		else scopeCleanupCallbacks
+
+	local callbacks = getOrCreateCleanupSet(targetRegistry, scopeName)
+	callbacks[callback] = true
+
+	return function()
+		local currentCallbacks = scopeCleanupCallbacks[scopeName]
+		if currentCallbacks then
+			currentCallbacks[callback] = nil
+		end
+
+		local currentPending = pendingCleanupCallbacks[scopeName]
+		if currentPending then
+			currentPending[callback] = nil
+		end
+	end
+end
+
 function LifecycleManager.CleanupScope(_selfOrScope: any, maybeScope: any): ()
 	local rawScope = if type(_selfOrScope) == "string" then _selfOrScope else maybeScope
 	local scopeName = normalizeScope(rawScope :: VisorTypes.LifecycleScope?)
-	local bucket = scopeBuckets[scopeName]
-
-	if bucket then
-		scopeBuckets[scopeName] = nil
-		flushBucket(scopeName, bucket)
-	else
-		runCleanupCallbacksForScope(scopeName)
-	end
+	executeScopeCleanupPass(scopeName)
 end
 
 function LifecycleManager.CleanupAll(_selfOrPreserve: any, maybePreserve: any): ()
 	local preserveFlag: boolean
-
 	if type(_selfOrPreserve) == "boolean" then
 		preserveFlag = _selfOrPreserve
 	elseif type(maybePreserve) == "boolean" then
@@ -283,28 +549,22 @@ function LifecycleManager.CleanupAll(_selfOrPreserve: any, maybePreserve: any): 
 	local scopesToClean: { string } = {}
 	local seenScopes: { [string]: boolean } = {}
 
-	for scopeName in pairs(scopeBuckets) do
-		if not seenScopes[scopeName] then
-			seenScopes[scopeName] = true
-			table.insert(scopesToClean, scopeName)
+	local function collectScopes(registry: { [string]: any }): ()
+		for scopeName in pairs(registry) do
+			if not seenScopes[scopeName] then
+				seenScopes[scopeName] = true
+				table.insert(scopesToClean, scopeName)
+			end
 		end
 	end
 
-	for scopeName in pairs(scopeCleanupCallbacks) do
-		if not seenScopes[scopeName] then
-			seenScopes[scopeName] = true
-			table.insert(scopesToClean, scopeName)
-		end
-	end
+	collectScopes(scopeBuckets)
+	collectScopes(scopeCleanupCallbacks)
+	collectScopes(pendingCleanupCallbacks)
 
 	for _, scopeName in ipairs(scopesToClean) do
-		local bucket = scopeBuckets[scopeName]
-
-		if bucket then
-			scopeBuckets[scopeName] = nil
-			flushBucket(scopeName, bucket)
-		else
-			runCleanupCallbacksForScope(scopeName)
+		if not activeCleanupScopes[scopeName] then
+			executeScopeCleanupPass(scopeName)
 		end
 	end
 
