@@ -260,15 +260,18 @@ function LifecycleManager.CleanupScope(_selfOrScope: any, maybeScope: any): ()
 	local rawScope = if type(_selfOrScope) == "string" then _selfOrScope else maybeScope
 	local scopeName = normalizeScope(rawScope :: VisorTypes.LifecycleScope?)
 	local bucket = scopeBuckets[scopeName]
-	if not bucket then
-		return
+
+	if bucket then
+		scopeBuckets[scopeName] = nil
+		flushBucket(scopeName, bucket)
+	else
+		runCleanupCallbacksForScope(scopeName)
 	end
-	scopeBuckets[scopeName] = nil
-	flushBucket(bucket)
 end
 
 function LifecycleManager.CleanupAll(_selfOrPreserve: any, maybePreserve: any): ()
 	local preserveFlag: boolean
+
 	if type(_selfOrPreserve) == "boolean" then
 		preserveFlag = _selfOrPreserve
 	elseif type(maybePreserve) == "boolean" then
@@ -277,9 +280,32 @@ function LifecycleManager.CleanupAll(_selfOrPreserve: any, maybePreserve: any): 
 		preserveFlag = false
 	end
 
-	for scopeName, bucket in pairs(scopeBuckets) do
-		scopeBuckets[scopeName] = nil
-		flushBucket(bucket)
+	local scopesToClean: { string } = {}
+	local seenScopes: { [string]: boolean } = {}
+
+	for scopeName in pairs(scopeBuckets) do
+		if not seenScopes[scopeName] then
+			seenScopes[scopeName] = true
+			table.insert(scopesToClean, scopeName)
+		end
+	end
+
+	for scopeName in pairs(scopeCleanupCallbacks) do
+		if not seenScopes[scopeName] then
+			seenScopes[scopeName] = true
+			table.insert(scopesToClean, scopeName)
+		end
+	end
+
+	for _, scopeName in ipairs(scopesToClean) do
+		local bucket = scopeBuckets[scopeName]
+
+		if bucket then
+			scopeBuckets[scopeName] = nil
+			flushBucket(scopeName, bucket)
+		else
+			runCleanupCallbacksForScope(scopeName)
+		end
 	end
 
 	if not preserveFlag then
