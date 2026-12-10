@@ -174,9 +174,13 @@ Receives camera-state information and exposes presentation-state notifications.
 
 It separates camera-state detection from the visual behavior activated by those states.
 
+VisorPresentationManager
+
+Owns the single shared screen-space presentation GUI and its named layers. It controls the shared container visibility and lifetime. The Shell, HUD, static-frame, dynamic-reticle, effects, and world-overlay layers are separate attachment points within that container.
+
 VisorShell
 
-Owns the primary visor interface container and its visibility and mode presentation.
+Owns the visor shell frame and active mode state inside the shared presentation container. It does not create or destroy a ScreenGui.
 
 VisorActivation
 
@@ -236,7 +240,8 @@ SessionRunCounter| VisorConfig, VisorTypes
 LifecycleManager| VisorTypes
 CameraModeDetector| VisorConfig, VisorTypes, LifecycleManager
 CameraPresentationController| VisorConfig, VisorTypes, LifecycleManager, CameraModeDetector
-VisorShell| VisorConfig, VisorTypes, LifecycleManager
+VisorPresentationManager| VisorConfig, LifecycleManager
+VisorShell| VisorConfig, VisorTypes, VisorPresentationManager
 VisorActivation| VisorConfig, VisorTypes, LifecycleManager
 SystemBootstrap| Stage 1 modules
 
@@ -261,12 +266,14 @@ The intended sequence is:
 2. Create a new generation token.
 3. Load the required modules.
 4. Register the preserved SessionRunCounter reference.
-5. Initialize the visor shell and activation presentation in an inactive state.
-6. Bind camera presentation notifications.
-7. Start CameraPresentationController.
-8. Synchronize the initial presentation state.
-9. Record the initial execution start once.
-10. Commit the initialized and running state.
+5. Start VisorPresentationManager and create its shared ScreenGui and named layers.
+6. Mount VisorShell into the shared Shell layer and initialize activation presentation in an inactive state.
+7. Start ReticleController inside the shared HUD layer.
+8. Bind camera presentation notifications.
+9. Start CameraPresentationController.
+10. Synchronize the initial presentation state.
+11. Record the initial execution start once.
+12. Commit the initialized and running state.
 
 Initialization must reject duplicate concurrent requests.
 
@@ -361,13 +368,25 @@ SystemBootstrap
      +----------------------+
      |                      |
      v                      v
-VisorShell             VisorActivation
+VisorPresentationManager
+     |
+     +----------------------+------------------+
+     |                      |                  |
+     v                      v                  v
+VisorShell             ReticleController   Future mode layers
+     |
+     v
+VisorActivation
 
 The detector determines the current camera state.
 
 The presentation controller communicates whether the first-person presentation should be active.
 
 SystemBootstrap coordinates the resulting visual changes.
+
+VisorPresentationManager is the sole owner of the shared ScreenGui. It creates named full-screen layers for the shell, existing HUD, static visor frames, dynamic reticles, transition effects, and future world overlays. VisorShell mounts only its frame into the Shell layer; ReticleController mounts its current HUD content into the HUD layer. Neither controller creates a ScreenGui or controls the shared GUI's Enabled state.
+
+SystemBootstrap starts the manager before mounting VisorShell and ReticleController. Presentation activation changes the manager's shared visibility, while the child controllers retain responsibility for their own content and state. During cleanup, child controllers are destroyed before the manager destroys the shared container.
 
 The first-person activation overlay is played when the camera enters first-person presentation. Remaining in first-person does not repeatedly trigger the entry animation. Leaving and subsequently re-entering first-person permits another activation.
 
@@ -573,6 +592,7 @@ The following modules have passed individual static review:
 - LifecycleManager
 - CameraModeDetector
 - CameraPresentationController
+- VisorPresentationManager
 - VisorShell
 - VisorActivation
 
