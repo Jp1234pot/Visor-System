@@ -56,14 +56,24 @@ local function clearReferences(): ()
 end
 
 local function isUsable(gui: ScreenGui?, playerGui: PlayerGui): boolean
-	if not gui then
+	if not gui or root == nil then
 		return false
 	end
 
 	local ok, usable = pcall(function()
-		return gui:IsA("ScreenGui")
-			and gui.Parent == playerGui
-			and gui:FindFirstChild("PresentationRoot") ~= nil
+		if not gui:IsA("ScreenGui")
+			or gui.Parent ~= playerGui
+			or gui:FindFirstChild("PresentationRoot") ~= root then
+			return false
+		end
+
+		for name in pairs(LAYER_ORDER) do
+			local layer = layers[name]
+			if layer == nil or layer.Parent ~= root or not layer:IsDescendantOf(root :: Frame) then
+				return false
+			end
+		end
+		return true
 	end)
 	return ok and usable == true
 end
@@ -89,6 +99,7 @@ local function mount(playerGui: PlayerGui): boolean
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Enabled = isVisible
 	gui.Parent = playerGui
+	screenGui = gui
 
 	local presentationRoot = Instance.new("Frame")
 	presentationRoot.Name = "PresentationRoot"
@@ -98,7 +109,6 @@ local function mount(playerGui: PlayerGui): boolean
 	presentationRoot.BorderSizePixel = 0
 	presentationRoot.Parent = gui
 
-	screenGui = gui
 	root = presentationRoot
 	for name in pairs(LAYER_ORDER) do
 		layers[name] = createLayer(presentationRoot, name)
@@ -130,7 +140,13 @@ function VisorPresentationManager.Start(): boolean
 
 	local ok, mounted = pcall(mount, playerGui)
 	if not ok or not mounted then
+		local failedGui = screenGui
 		clearReferences()
+		if failedGui then
+			pcall(function()
+				failedGui:Destroy()
+			end)
+		end
 		return false
 	end
 
