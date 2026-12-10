@@ -284,7 +284,7 @@ function ReticleController.Update(deltaTime: number): ()
 	end
 
 	local visorConfig = getActiveModeConfig()
-	local snapshot = TargetLockController.Update(deltaTime, visorConfig)
+	local snapshot = TargetLockController.Update(deltaTime, visorConfig, VisorShell.GetMode())
 	renderSnapshot(snapshot, visorConfig, visorConfig.allowsLockOn)
 
 	-- Guidance remains a read-only presentation of the shell's current mode.
