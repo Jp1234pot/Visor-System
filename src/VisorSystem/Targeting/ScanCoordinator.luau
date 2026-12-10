@@ -173,6 +173,7 @@ function ScanCoordinator.Start(): boolean
 		return false
 	end
 
+	reset(nil)
 	isStarted = true
 	local unsubscribe = VisorShell.OnModeChanged(function(newMode: ScanMode)
 		if newMode ~= "SCAN"
