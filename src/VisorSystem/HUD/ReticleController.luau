@@ -249,10 +249,6 @@ function ReticleController.SetVisible(visible: boolean)
 end
 
 function ReticleController.Start(): boolean
-	if isRunning then
-		return true
-	end
-
 	if not ensureGui() then
 		return false
 	end
