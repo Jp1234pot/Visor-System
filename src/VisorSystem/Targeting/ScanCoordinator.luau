@@ -41,7 +41,6 @@ local elapsedSeconds = 0
 local result: ScanResult? = nil
 local lastReason: string? = nil
 local isStarted = false
-local unsubscribeModeChanged: (() -> ())? = nil
 local listeners: { [ScanListener]: boolean } = {}
 
 local function getScanDuration(): number
@@ -175,18 +174,18 @@ function ScanCoordinator.Start(): boolean
 
 	reset(nil)
 	isStarted = true
-	local unsubscribe = VisorShell.OnModeChanged(function(newMode: ScanMode)
-		if newMode ~= "SCAN"
-			and (state == "TARGET_ACQUIRED" or state == "ANALYZING") then
-			ScanCoordinator.Cancel("MODE_CHANGED")
-		end
-	end)
+	return true
+end
 
-	if type(unsubscribe) == "function" then
-		unsubscribeModeChanged = unsubscribe
+function ScanCoordinator.OnModeChanged(newMode: ScanMode, _previousMode: ScanMode): ()
+	if not isStarted then
+		return
 	end
 
-	return true
+	if newMode ~= "SCAN"
+		and (state == "TARGET_ACQUIRED" or state == "ANALYZING") then
+		ScanCoordinator.Cancel("MODE_CHANGED")
+	end
 end
 
 function ScanCoordinator.BeginScan(model: Model): boolean
@@ -352,13 +351,6 @@ function ScanCoordinator.Stop(): ()
 	isStarted = false
 	reset("STOPPED")
 	publish()
-
-	local unsubscribe = unsubscribeModeChanged
-	unsubscribeModeChanged = nil
-	if unsubscribe then
-		pcall(unsubscribe)
-	end
-
 	table.clear(listeners)
 end
 
