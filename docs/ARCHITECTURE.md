@@ -72,6 +72,7 @@ StarterPlayer/
         │
         ├── HUD/
         │   ├── ReticleController.luau
+        │   ├── XRayVisualController.luau
         │   └── GuidanceMarkerRenderer.luau
         │
         └── Targeting/
@@ -195,6 +196,18 @@ Owns the first-person activation overlay and its entry and exit presentation.
 
 It has an independent interface container and does not depend on VisorShell for its lifetime.
 
+VisorTransitionController
+
+Coordinates entry/exit playback through VisorActivation and mode-change transition cues in the shared Effects layer.
+
+It does not own mode-specific visual layouts, camera behavior, or target acquisition.
+
+XRayVisualController
+
+Owns the X-Ray central circular reticle, including its stationary rings and tick marks in StaticFrame and its independently animated scanning pip in DynamicReticle.
+
+The pip wanders within a bounded screen-space region and preserves its position when X-Ray is temporarily hidden. It does not infer target acquisition or control the camera.
+
 4.3 Scanning Modules and Remaining Core Work
 
 The following targeting and scan modules are present in the repository:
@@ -251,6 +264,8 @@ CameraPresentationController| VisorConfig, VisorTypes, LifecycleManager, CameraM
 VisorPresentationManager| VisorConfig, LifecycleManager
 VisorShell| VisorConfig, VisorTypes, VisorPresentationManager
 VisorActivation| VisorConfig, VisorTypes, LifecycleManager
+VisorTransitionController| VisorConfig, VisorPresentationManager, VisorActivation, LifecycleManager
+XRayVisualController| VisorConfig, VisorShell, VisorPresentationManager, LifecycleManager, TweenService
 SystemBootstrap| Stage 1 modules
 
 Dependency rules:
@@ -397,6 +412,8 @@ SystemBootstrap starts the manager before mounting VisorShell and ReticleControl
 
 VisorTransitionController mounts its mode-transition wash in the shared Effects layer. SystemBootstrap forwards mode changes to it through the single VisorShell.OnModeChanged subscription and forwards presentation-active state separately. The controller coordinates visor entry and exit by invoking VisorActivation, which retains ownership of its separate activation GUI and flash. Mode changes receive a short mode-accent transition; an in-flight mode transition is cancelled when presentation becomes inactive or the controller stops. The controller does not take ownership of the camera or mode-specific visual layouts.
 
+XRayVisualController mounts its stationary circular frame and tick marks in StaticFrame and its scanning pip in DynamicReticle. The pip uses bounded screen-space offsets and tweened hops with irregular dwell periods. Its movement is independent of camera motion and does not currently retarget to a candidate or represent a confirmed lock. The generic center reticle in ReticleController is hidden while X-RAY is selected so the two center layouts do not overlap. SystemBootstrap owns its startup, mode dispatch, presentation visibility, update calls, and cleanup.
+
 The first-person activation overlay is played when the camera enters first-person presentation. Remaining in first-person does not repeatedly trigger the entry animation. Leaving and subsequently re-entering first-person permits another activation.
 
 Camera suspension, missing characters, camera replacement, and Scriptable camera states must not be interpreted as ordinary first-person transitions.
@@ -420,6 +437,8 @@ The mode cues are:
 - THERMAL: “What’s around me, and what environmental conditions can be detected?”
 
 Each visor remains a complete experience rather than a simple display filter. SCAN follows the deliberate information-acquisition pattern: a scan reticle identifies eligible targets, the player deliberately initiates and holds the scan action, feedback communicates analysis progress, and completed information can be retained in session records. X-RAY emphasizes selective visibility of concealed or occluded targets and features. THERMAL emphasizes temperature differences, heat signatures, and abnormal thermal regions. These capabilities describe intended behavior; they are not claims that every rendering or input feature is already implemented.
+
+The current X-RAY presentation implementation is an initial central-reticle foundation: stationary circular rings and tick marks, plus a bounded scanning pip that moves independently of camera movement. Candidate tracking, target silhouettes, occlusion-aware rendering, and target-specific information panels remain separate future work. The reticle does not imply that a target has been acquired.
 
 The states STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED belong to the deliberate SCAN workflow. They are not global states imposed on X-RAY or THERMAL. Those modes maintain their own visual-analysis behavior without being forced through a hold-to-scan lifecycle.
 
@@ -605,6 +624,7 @@ The following modules have passed individual static review:
 - VisorShell
 - VisorActivation
 - VisorTransitionController
+- XRayVisualController
 
 "SystemBootstrap.client.luau" has also passed individual static review.
 
@@ -623,6 +643,8 @@ The implementation does not yet provide a full scan-result detail interface, the
 Remaining planned work
 
 - Full scan-result detail interface and session history.
+- X-RAY target tracking, selective silhouette rendering, and target-specific information presentation.
+- The complete THERMAL visual-analysis experience.
 - Mode-specific analysis beyond the currently available candidate properties.
 - Dedicated environmental sources for lighting, sound, hazards, and thermal measurements.
 - World annotations and SessionCodex.
