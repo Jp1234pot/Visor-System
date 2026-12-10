@@ -284,7 +284,7 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 				mode = "SCAN",
 				targetKey = refreshed.targetKey,
 				displayName = refreshed.displayName,
-				baseObservations = baseResult.data,
+				baseScanRecord = baseResult.data,
 				clientIntelligence = clientIntelligence,
 			})
 		end)
