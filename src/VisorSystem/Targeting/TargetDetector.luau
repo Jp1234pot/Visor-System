@@ -204,6 +204,34 @@ local function makeCandidate(
 	}
 end
 
+function TargetDetector.GetAllCandidates(camera: Camera?): { TargetCandidate }
+	local activeCamera = camera or Workspace.CurrentCamera
+	if not activeCamera then
+		return {}
+	end
+
+	local origin = activeCamera.CFrame.Position
+	local result: { TargetCandidate } = {}
+
+	for _, taggedInstance in ipairs(CandidateDiscoveryService.GetCandidates()) do
+		local model, focusPart = resolveModel(taggedInstance)
+		if model and focusPart and not isLocalCharacterModel(model) then
+			local candidate = makeCandidate(
+				model,
+				focusPart,
+				activeCamera,
+				origin,
+				true
+			)
+			if candidate then
+				table.insert(result, candidate)
+			end
+		end
+	end
+
+	return result
+end
+
 function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
 	local activeCamera = camera or Workspace.CurrentCamera
 	if not activeCamera then
