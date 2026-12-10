@@ -281,7 +281,26 @@ end
 local function bindModeChangedCallback(modules: Stage1Modules): ()
 	disconnectModeChangedSubscription()
 	local unsub = modules.VisorShell.OnModeChanged(function(newMode, previousMode)
-		modules.ReticleController.OnModeChanged(newMode, previousMode)
+		local inputOk, inputError = pcall(function()
+			modules.ScanInputController.OnModeChanged(newMode, previousMode)
+		end)
+		if not inputOk then
+			warn("[VisorSystem] ScanInputController mode-change handler failed:", inputError)
+		end
+
+		local scanOk, scanError = pcall(function()
+			modules.ScanCoordinator.OnModeChanged(newMode, previousMode)
+		end)
+		if not scanOk then
+			warn("[VisorSystem] ScanCoordinator mode-change handler failed:", scanError)
+		end
+
+		local reticleOk, reticleError = pcall(function()
+			modules.ReticleController.OnModeChanged(newMode, previousMode)
+		end)
+		if not reticleOk then
+			warn("[VisorSystem] ReticleController mode-change handler failed:", reticleError)
+		end
 	end)
 	if type(unsub) == "function" then
 		unsubscribeModeChanged = unsub
