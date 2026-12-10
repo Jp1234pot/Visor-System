@@ -19,6 +19,7 @@ export type Stage1Modules = {
 	ReticleController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
+	ScanInputController: any,
 }
 
 local SystemBootstrap = {}
@@ -153,6 +154,11 @@ local function loadOrderedModules(): Stage1Modules
 		"VisorSystem/Targeting",
 		"ScanCoordinator"
 	)
+	local scanInputController = resolveModule(
+		targetingFolder,
+		"VisorSystem/Targeting",
+		"ScanInputController"
+	)
 
 	return {
 		VisorConfig = visorConfig,
@@ -168,6 +174,7 @@ local function loadOrderedModules(): Stage1Modules
 		ReticleController = reticleController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
+		ScanInputController = scanInputController,
 	}
 end
 
@@ -234,8 +241,10 @@ local function applyPresentationState(
 	if active then
 		modules.VisorShell.SetFrameVisible(true)
 		modules.ReticleController.SetVisible(true)
+		modules.ScanInputController.SetEnabled(true)
 		modules.VisorActivation.PlayEnter()
 	else
+		modules.ScanInputController.SetEnabled(false)
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.VisorActivation.PlayExit()
 		modules.ReticleController.SetVisible(false)
@@ -330,6 +339,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 
 	if modules then
 		pcall(function()
+			modules.ScanInputController.Stop()
+		end)
+		pcall(function()
 			modules.ScanCoordinator.Stop()
 		end)
 		pcall(function()
@@ -412,6 +424,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 
 	if modules then
 		pcall(function()
+			modules.ScanInputController.Stop()
+		end)
+		pcall(function()
 			modules.ScanCoordinator.Stop()
 		end)
 		pcall(function()
@@ -469,6 +484,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 	disconnectRuntimeUpdateLoop()
 
 	if modules then
+		pcall(function()
+			modules.ScanInputController.Stop()
+		end)
 		pcall(function()
 			modules.ScanCoordinator.Stop()
 		end)
@@ -531,6 +549,13 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	end
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after starting ScanCoordinator", 2)
+	end
+
+	if modules.ScanInputController.Start() ~= true then
+		error("SystemBootstrap failed to start ScanInputController", 2)
+	end
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after starting ScanInputController", 2)
 	end
 
 	modules.CameraModeDetector.Start()
