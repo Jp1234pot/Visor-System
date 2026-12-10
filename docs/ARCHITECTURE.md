@@ -371,12 +371,23 @@ Camera suspension, missing characters, camera replacement, and Scriptable camera
 
 9. Scanning Architecture
 
-The system provides exactly three scan modes:
+The system provides exactly three scan modes. Their names are SCAN, X-RAY, and THERMAL. These are independent modes with distinct recognition, analysis, and presentation responsibilities. They are not submenus.
 
 Mode| Purpose
-BIO SCAN| Character and biological information
-OBJECT SCAN| Object and structural information
-ENV SCAN| Environmental observations
+SCAN| Investigates players and other lifeforms, including movement, vitals, animations, and biological signatures. It also supports the broader information-gathering role of the Scan Visor: inspecting scannable objects, devices, and registered information rather than restricting scanning to living targets.
+X-RAY| Inspects physical objects and concealed or occluded features. Planned observations include mass, velocity, materials, assemblies, and interactive components, alongside revealing designated objects or passages through obstructions. The intended presentation may subdue the ordinary environment and show eligible concealed targets as pale silhouettes with distinct edges and tracking markers. This is selective target and feature revelation, not a promise to reconstruct every hidden part of the world.
+THERMAL| Examines environmental conditions through heat-related information. Planned observations include structures, barriers, hazards, lighting, sound, and spatial features, with thermal visualization for temperature differences, heat signatures, and unusual thermal areas. Thermal sensing is one part of environmental analysis; it does not imply that every environmental property is thermal data.
+
+The mode cues are:
+- SCAN: “What’s alive?” and, more broadly, “What can be investigated?”
+- X-RAY: “What’s there, including what is concealed?”
+- THERMAL: “What’s around me, and what environmental conditions can be detected?”
+
+The original design keeps the three modes as complete experiences rather than simple display filters. Each mode is intended to have its own recognition, analysis, and presentation logic. Their capabilities describe planned behavior; they are not claims that all corresponding runtime modules are already implemented.
+
+Scan operating states remain separate from scan modes. The planned states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. A mode defines what kind of information is being investigated; a state defines the current stage of that scan.
+
+Acquisition and lock are automatic. In first-person, a tap opens the mode selector and holding the scan input begins analysis of a locked, eligible target. In third-person, there is no scan button; the system automatically acquires and tracks within the camera area. Locking controls the reticle and annotations and must never take control of the camera. Eligibility, scan progress, obstruction-related pauses, partial/standard/complete information, and session-local codex archival remain separate concerns.
 
 The broader scan flow is:
 
