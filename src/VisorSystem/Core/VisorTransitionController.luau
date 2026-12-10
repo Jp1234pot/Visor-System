@@ -119,7 +119,7 @@ local function playFadeOut(frame: Frame, token: number): ()
 	activeTween = tween
 	LifecycleManager.TrackTween(tween, SCOPE)
 
-	activeConnection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
+	local connection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
 		disconnectCompletion()
 		if activeTween == tween then
 			activeTween = nil
@@ -137,7 +137,8 @@ local function playFadeOut(frame: Frame, token: number): ()
 			frame.Visible = false
 		end
 	end)
-	LifecycleManager.TrackConnection(activeConnection, SCOPE)
+	activeConnection = connection
+	LifecycleManager.TrackConnection(connection, SCOPE)
 	tween:Play()
 end
 
@@ -168,7 +169,7 @@ local function playModeTransition(newMode: VisorMode): ()
 	activeTween = tween
 	LifecycleManager.TrackTween(tween, SCOPE)
 
-	activeConnection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
+	local connection = tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
 		disconnectCompletion()
 		if activeTween == tween then
 			activeTween = nil
@@ -182,7 +183,8 @@ local function playModeTransition(newMode: VisorMode): ()
 		end
 		playFadeOut(frame, token)
 	end)
-	LifecycleManager.TrackConnection(activeConnection, SCOPE)
+	activeConnection = connection
+	LifecycleManager.TrackConnection(connection, SCOPE)
 	tween:Play()
 end
 
