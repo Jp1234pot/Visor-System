@@ -7,7 +7,7 @@ local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local LifecycleManager = require(script.Parent:WaitForChild("LifecycleManager"))
 
-type LayerName = "Shell" | "HUD" | "StaticFrame" | "DynamicReticle" | "Effects" | "WorldOverlay"
+export type LayerName = "Shell" | "HUD" | "StaticFrame" | "DynamicReticle" | "Effects" | "WorldOverlay"
 
 local VisorPresentationManager = {}
 
@@ -56,20 +56,21 @@ local function clearReferences(): ()
 end
 
 local function isUsable(gui: ScreenGui?, playerGui: PlayerGui): boolean
-	if not gui or root == nil then
+	local rootFrame = root
+	if not gui or not rootFrame then
 		return false
 	end
 
 	local ok, usable = pcall(function()
 		if not gui:IsA("ScreenGui")
 			or gui.Parent ~= playerGui
-			or gui:FindFirstChild("PresentationRoot") ~= root then
+			or gui:FindFirstChild("PresentationRoot") ~= rootFrame then
 			return false
 		end
 
 		for name in pairs(LAYER_ORDER) do
 			local layer = layers[name]
-			if layer == nil or layer.Parent ~= root or not layer:IsDescendantOf(root :: Frame) then
+			if layer == nil or layer.Parent ~= rootFrame or not layer:IsDescendantOf(rootFrame) then
 				return false
 			end
 		end
@@ -124,9 +125,10 @@ function VisorPresentationManager.Start(): boolean
 		return false
 	end
 
-	if isUsable(screenGui, playerGui) and root ~= nil then
+	local existingGui = screenGui
+	if existingGui and isUsable(existingGui, playerGui) then
 		isStarted = true
-		screenGui.Enabled = isVisible
+		existingGui.Enabled = isVisible
 		return true
 	end
 
@@ -170,15 +172,15 @@ function VisorPresentationManager.GetLayer(name: LayerName): Frame?
 	end
 
 	local layer = layers[name]
-	if not layer then
+	local rootFrame = root
+	if not layer or not rootFrame then
 		return nil
 	end
 
 	local ok, usable = pcall(function()
 		return layer:IsA("Frame")
-			and root ~= nil
-			and layer.Parent == root
-			and layer:IsDescendantOf(root :: Frame)
+			and layer.Parent == rootFrame
+			and layer:IsDescendantOf(rootFrame)
 	end)
 	if not ok or not usable then
 		return nil
