@@ -399,9 +399,9 @@ Target discovery is independent of the active scan mode. The discovery layer ide
 
 Mode eligibility is evaluated separately. A candidate may remain discoverable while being ineligible for the current mode. The eligibility result must distinguish eligible, ineligible, and unknown when the available client-side information is insufficient to decide.
 
-The current ScanCoordinator accepts a deliberately supplied Model through BeginScan(), and only while SCAN is the active visor mode. It resolves that model against the current candidate set and SCAN eligibility before beginning. During analysis it validates the existing candidate's workspace membership, focus-part membership, range, and SCAN eligibility without repeating full candidate discovery or descendant searches. It refreshes the base SCAN observations once when the scan completes. It does not select the nearest guidance marker or treat legacy target locking as scan input. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. Leaving SCAN, losing the target, or leaving the active visor presentation cancels an in-progress scan.
+The ScanCoordinator accepts a deliberately supplied Model through BeginScan(), and only while SCAN is the active visor mode. ScanInputController supplies the player-facing path: while the visor presentation is active and SCAN is selected, the player holds E on keyboard, R2 on a gamepad, or the generated touch SCAN button. The controller raycasts from the center reticle at input begin, resolves the hit against the discovered candidate set, and requests a scan only when that exact model is SCAN-eligible. Cursor guidance and legacy target locking do not select the scan target. Releasing the input before completion cancels the scan. During analysis, ScanCoordinator validates the existing candidate's workspace membership, focus-part membership, range, and SCAN eligibility without repeating full candidate discovery or descendant searches. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. Leaving SCAN, losing the target, or leaving the active visor presentation cancels an in-progress scan. Reticle status text reports acquisition, analysis progress, completion, or cancellation.
 
-The base scan result is separate from Client Intelligence. ScanCoordinator archives the SCAN workflow's baseline observations using SnapshotSerializer. DataAvailabilityController is an optional enrichment layer that can collect mode-relevant client observations and label each field AVAILABLE, UNAVAILABLE, or UNKNOWN. It is not a prerequisite for scan-state progression, and X-RAY or THERMAL analysis does not depend on ScanCoordinator. Missing properties are not converted into false values.
+The base scan result is separate from Client Intelligence. On completion, ScanCoordinator serializes the baseline SCAN observations, then calls DataAvailabilityController.Collect() for optional enrichment. The archived record keeps the baseline under baseObservations and the availability-labelled Client Intelligence record under a separate clientIntelligence field. If enrichment collection fails, the baseline result is still archived and the enrichment status is recorded as COLLECTION_FAILED. Each collected field is labelled AVAILABLE, UNAVAILABLE, or UNKNOWN. Client Intelligence is not a prerequisite for scan-state progression, and X-RAY or THERMAL analysis does not depend on ScanCoordinator. Missing properties are not converted into false values.
 
 The current Client Intelligence collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. Its biological domain can report available humanoid, health, movement, and player/NPC observations. Its object domain can report assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. Its environmental domain currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and actual temperature measurement do not yet have dedicated data sources. These observations supplement the visor experience and do not themselves implement the visor's visual effects.
 
@@ -467,7 +467,7 @@ Current runtime implementation of cursor guidance:
 
 The current guidance implementation includes capped on-screen brackets and off-screen edge arrows. Marker pools are reused rather than recreated on each update. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
 
-Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator provides the deliberate scan-request lifecycle only for SCAN. A player-facing hold-to-scan input, scan-result interface, distinct X-RAY and THERMAL visual-analysis controllers, and SessionCodex-backed session history remain future work.
+Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator provides the deliberate scan-request lifecycle only for SCAN, with ScanInputController handling explicit hold input and center-reticle target resolution. A full scan-result detail interface, distinct X-RAY and THERMAL visual-analysis controllers, and SessionCodex-backed session history remain future work.
 
 Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
@@ -582,16 +582,18 @@ Scanning foundation
 
 The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
 
-This implementation adds DataAvailabilityController and ScanCoordinator. ScanCoordinator provides a SCAN-only deliberate scan-request API and archives a baseline SCAN result. DataAvailabilityController is a separate optional Client Intelligence extension for availability-labelled observations across the three visor modes. Neither module supplies the original visor-specific rendering experience by itself.
+This implementation includes DataAvailabilityController, ScanCoordinator, and ScanInputController. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
 
-The implementation does not yet provide player-facing hold-to-scan input, scan-result presentation, the full X-RAY and THERMAL visual-analysis experiences, SessionCodex, or complete environmental analysis. The current base scan result is the latest archived result held by ScanCoordinator. SessionCodex and multi-record session history remain planned work.
+ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. The current base scan result is the latest archived result held by ScanCoordinator. These modules do not provide the full visor-specific rendering experience by themselves.
+
+The implementation does not yet provide a full scan-result detail interface, the full X-RAY and THERMAL visual-analysis experiences, SessionCodex, world annotations, or complete environmental analysis. SessionCodex and multi-record session history remain planned work.
 
 Remaining planned work
 
-- Explicit scan input and deliberate target-selection interface.
+- Full scan-result detail interface and session history.
 - Mode-specific analysis beyond the currently available candidate properties.
 - Dedicated environmental sources for lighting, sound, hazards, and thermal measurements.
-- Scan-result presentation.
+- Full scan-result detail presentation.
 - World annotations and SessionCodex.
 - Remaining input, audio, and interface modules.
 
