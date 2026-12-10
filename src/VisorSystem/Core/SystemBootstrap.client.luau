@@ -250,12 +250,10 @@ local function applyPresentationState(
 		modules.VisorPresentationManager.SetVisible(true)
 		modules.ReticleController.SetVisible(true)
 		modules.ScanInputController.SetEnabled(true)
-		modules.VisorActivation.PlayEnter()
 	else
 		modules.VisorTransitionController.SetPresentationActive(false)
 		modules.ScanInputController.SetEnabled(false)
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
-		modules.VisorActivation.PlayExit()
 		modules.ReticleController.SetVisible(false)
 		modules.VisorPresentationManager.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
