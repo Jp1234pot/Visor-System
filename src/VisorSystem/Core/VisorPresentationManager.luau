@@ -1,0 +1,189 @@
+--!strict
+
+local Players = game:GetService("Players")
+
+local VisorSystemFolder = script.Parent.Parent
+local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
+local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
+local LifecycleManager = require(script.Parent:WaitForChild("LifecycleManager"))
+
+type LayerName = "HUD" | "StaticFrame" | "DynamicReticle" | "Effects" | "WorldOverlay"
+
+local VisorPresentationManager = {}
+
+local DISPLAY_ORDER = 30
+local SCOPE = VisorConfig.Lifecycle.VisorScope
+
+local LAYER_ORDER: { [LayerName]: number } = {
+	HUD = 1,
+	StaticFrame = 2,
+	DynamicReticle = 3,
+	Effects = 4,
+	WorldOverlay = 5,
+}
+
+local screenGui: ScreenGui? = nil
+local root: Frame? = nil
+local layers: { [LayerName]: Frame } = {}
+local isStarted = false
+local isVisible = false
+
+local function getPlayerGui(): PlayerGui?
+	local player = Players.LocalPlayer
+	if not player then
+		return nil
+	end
+
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		local okWait, waited = pcall(function()
+			return player:WaitForChild("PlayerGui", 5)
+		end)
+		if okWait and typeof(waited) == "Instance" and waited:IsA("PlayerGui") then
+			playerGui = waited
+		end
+	end
+
+	return playerGui
+end
+
+local function clearReferences(): ()
+	screenGui = nil
+	root = nil
+	table.clear(layers)
+	isStarted = false
+end
+
+local function isUsable(gui: ScreenGui?, playerGui: PlayerGui): boolean
+	if not gui then
+		return false
+	end
+
+	local ok, usable = pcall(function()
+		return gui:IsA("ScreenGui")
+			and gui.Parent == playerGui
+			and gui:FindFirstChild("PresentationRoot") ~= nil
+	end)
+	return ok and usable == true
+end
+
+local function createLayer(parent: Frame, name: LayerName): Frame
+	local layer = Instance.new("Frame")
+	layer.Name = name
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.Position = UDim2.fromScale(0, 0)
+	layer.BackgroundTransparency = 1
+	layer.BorderSizePixel = 0
+	layer.ZIndex = LAYER_ORDER[name]
+	layer.Parent = parent
+	return layer
+end
+
+local function mount(playerGui: PlayerGui): boolean
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "VisorPresentationGui"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = DISPLAY_ORDER
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Enabled = isVisible
+	gui.Parent = playerGui
+
+	local presentationRoot = Instance.new("Frame")
+	presentationRoot.Name = "PresentationRoot"
+	presentationRoot.Size = UDim2.fromScale(1, 1)
+	presentationRoot.Position = UDim2.fromScale(0, 0)
+	presentationRoot.BackgroundTransparency = 1
+	presentationRoot.BorderSizePixel = 0
+	presentationRoot.Parent = gui
+
+	screenGui = gui
+	root = presentationRoot
+	for name in pairs(LAYER_ORDER) do
+		layers[name] = createLayer(presentationRoot, name)
+	end
+
+	LifecycleManager.TrackInstance(gui, SCOPE)
+	return true
+end
+
+function VisorPresentationManager.Start(): boolean
+	local playerGui = getPlayerGui()
+	if not playerGui then
+		return false
+	end
+
+	if isUsable(screenGui, playerGui) and root ~= nil then
+		isStarted = true
+		screenGui.Enabled = isVisible
+		return true
+	end
+
+	local staleGui = screenGui
+	clearReferences()
+	if staleGui then
+		pcall(function()
+			staleGui:Destroy()
+		end)
+	end
+
+	local ok, mounted = pcall(mount, playerGui)
+	if not ok or not mounted then
+		clearReferences()
+		return false
+	end
+
+	isStarted = true
+	return true
+end
+
+function VisorPresentationManager.SetVisible(visible: boolean): ()
+	isVisible = visible
+	local gui = screenGui
+	if gui then
+		pcall(function()
+			gui.Enabled = visible
+		end)
+	end
+end
+
+function VisorPresentationManager.GetLayer(name: LayerName): Frame?
+	if not isStarted then
+		return nil
+	end
+
+	local layer = layers[name]
+	if not layer then
+		return nil
+	end
+
+	local ok, usable = pcall(function()
+		return layer:IsA("Frame")
+			and root ~= nil
+			and layer.Parent == root
+			and layer:IsDescendantOf(root :: Frame)
+	end)
+	if not ok or not usable then
+		return nil
+	end
+
+	return layer
+end
+
+function VisorPresentationManager.Stop(): ()
+	VisorPresentationManager.SetVisible(false)
+	isStarted = false
+end
+
+function VisorPresentationManager.Destroy(): ()
+	local gui = screenGui
+	clearReferences()
+	isVisible = false
+	if gui then
+		pcall(function()
+			gui:Destroy()
+		end)
+	end
+end
+
+return VisorPresentationManager
