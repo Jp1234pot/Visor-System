@@ -16,18 +16,7 @@ type TargetCandidate = Types.TargetCandidate
 type ScanMode = VisorTypes.ScanMode
 type ScanState = "STANDBY" | "TARGET_ACQUIRED" | "ANALYZING" | "ARCHIVED"
 type ScanResult = VisorTypes.SnapshotRecord
-type TargetProperties = {
-	hasHealth: boolean,
-	health: number?,
-	maxHealth: number?,
-	isAlive: boolean?,
-	isMoving: boolean?,
-	velocity: Vector3,
-	isAnchored: boolean?,
-	hasHumanoid: boolean,
-	isPlayer: boolean,
-	isNPC: boolean?,
-}
+type TargetProperties = Types.TargetProperties
 
 export type ScanSnapshot = {
 	state: ScanState,
