@@ -10,7 +10,6 @@ export type TargetLockState =
 	| "TEMPORARILY_OCCLUDED"
 	| "LOST"
 	| "RELEASED"
-export type ScanState = "IDLE" | "SCANNING" | "COMPLETED"
 
 export type TargetProperties = {
 	hasHealth: boolean,
@@ -73,8 +72,6 @@ export type TargetSnapshot = {
 	distanceStuds: number?,
 	isScannable: boolean,
 	isScanned: boolean,
-	scanState: ScanState,
-	scanProgress: number,
 	acquisitionProgress: number,
 	targetProperties: TargetProperties?,
 }
