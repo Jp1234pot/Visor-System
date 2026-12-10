@@ -12,6 +12,7 @@ local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
+local ScanCoordinator = require(TargetingFolder:WaitForChild("ScanCoordinator"))
 local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
 local GuidanceMarkerRenderer = require(script.Parent:WaitForChild("GuidanceMarkerRenderer"))
 local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
@@ -37,6 +38,7 @@ local reticle: Frame? = nil
 local targetLabel: TextLabel? = nil
 local stateLabel: TextLabel? = nil
 local distanceLabel: TextLabel? = nil
+local scanStatusLabel: TextLabel? = nil
 
 local isRunning = false
 local isVisible = false
@@ -147,12 +149,22 @@ local function buildGui(playerGui: PlayerGui)
 		11,
 		color
 	)
+	local scanStatus = createText(
+		container,
+		"ScanStatus",
+		UDim2.fromOffset(280, 18),
+		UDim2.new(0.5, -140, 0.5, 83),
+		11,
+		color
+	)
+	scanStatus.Text = ""
 
 	screenGui = gui
 	reticle = center
 	targetLabel = target
 	stateLabel = state
 	distanceLabel = distance
+	scanStatusLabel = scanStatus
 
 	LifecycleManager.TrackInstance(gui, SCOPE)
 end
@@ -278,6 +290,33 @@ function ReticleController.Start(): boolean
 	return true
 end
 
+local function renderScanStatus(): ()
+	if not scanStatusLabel then
+		return
+	end
+
+	if VisorShell.GetMode() ~= "SCAN" then
+		scanStatusLabel.Text = ""
+		return
+	end
+
+	local snapshot = ScanCoordinator.GetSnapshot()
+	if snapshot.state == "TARGET_ACQUIRED" then
+		scanStatusLabel.Text = "TARGET ACQUIRED"
+	elseif snapshot.state == "ANALYZING" then
+		scanStatusLabel.Text = string.format(
+			"ANALYZING %d%%",
+			math.floor(snapshot.progress * 100 + 0.5)
+		)
+	elseif snapshot.state == "ARCHIVED" then
+		scanStatusLabel.Text = "SCAN ARCHIVED"
+	elseif snapshot.reason ~= nil then
+		scanStatusLabel.Text = "SCAN CANCELLED"
+	else
+		scanStatusLabel.Text = "HOLD E / SCAN BUTTON"
+	end
+end
+
 function ReticleController.Update(deltaTime: number): ()
 	if not isRunning or not isVisible then
 		return
@@ -286,6 +325,7 @@ function ReticleController.Update(deltaTime: number): ()
 	local visorConfig = getActiveModeConfig()
 	local snapshot = TargetLockController.Update(deltaTime, visorConfig, VisorShell.GetMode())
 	renderSnapshot(snapshot, visorConfig, visorConfig.allowsLockOn)
+	renderScanStatus()
 
 	-- Guidance remains a read-only presentation of the shell's current mode.
 	local modeName = VisorShell.GetMode()
@@ -320,6 +360,7 @@ function ReticleController.Destroy()
 	targetLabel = nil
 	stateLabel = nil
 	distanceLabel = nil
+	scanStatusLabel = nil
 	GuidanceMarkerRenderer.Destroy()
 	if gui then
 		gui:Destroy()
