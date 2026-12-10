@@ -401,6 +401,8 @@ DataAvailabilityController records mode-relevant fields with one of three status
 
 The current collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. SCAN collects available humanoid, health, movement, and player/NPC observations. X-RAY collects assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. THERMAL currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and temperature measurement do not yet have dedicated data sources.
 
+The X-RAY assembly fields and movement velocity are local observations, not server-confirmed facts. Roblox documents AssemblyMass and AssemblyLinearVelocity as not replicated properties. An anchored assembly may report infinite AssemblyMass; the snapshot represents that value as the string "INFINITE" rather than attempting to serialize a non-finite number. Anchored state and mass remain separate observations, and neither is treated as a pushability verdict.
+
 The scan guidance layer displays dim corner brackets on a capped set of visible eligible candidates simultaneously. The nearest visible eligible candidate, measured from the screen center with world distance as a tie-breaker, receives expanded and brighter brackets. Nearby eligible candidates outside the viewport may receive edge arrows that point toward their projected direction. These markers communicate possible scan targets only; they do not select a target, begin analysis, or modify the camera. Unknown eligibility is never displayed as eligible.
 
 Cursor guidance, target selection, scan execution, and camera control are separate responsibilities:
