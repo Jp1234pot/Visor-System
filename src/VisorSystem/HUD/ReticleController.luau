@@ -296,10 +296,18 @@ function ReticleController.Update(deltaTime: number): ()
 	renderSnapshot(snapshot, visorConfig, visorConfig.allowsLockOn)
 	renderScanStatus()
 
-	-- Guidance remains a read-only presentation of the shell's current mode.
+	-- X-RAY uses its own central reticle and does not draw candidate brackets.
 	local modeName = VisorShell.GetMode()
-	local guidance = CursorGuidanceController.GetGuidance(modeName)
-	GuidanceMarkerRenderer.Update(guidance)
+	if modeName == "X_RAY" then
+		GuidanceMarkerRenderer.Update({
+			markers = {},
+			edgeArrows = {},
+			primaryPosition = nil,
+		})
+	else
+		local guidance = CursorGuidanceController.GetGuidance(modeName)
+		GuidanceMarkerRenderer.Update(guidance)
+	end
 end
 
 function ReticleController.OnModeChanged(
