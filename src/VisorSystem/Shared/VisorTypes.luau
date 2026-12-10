@@ -6,7 +6,7 @@ export type CameraState =
 	| "FIRST_PERSON_ACTIVE"
 	| "LEAVING_FIRST_PERSON"
 
-export type ScanMode = "BIO_SCAN" | "OBJECT_SCAN" | "ENV_SCAN"
+export type ScanMode = "SCAN" | "X_RAY" | "THERMAL"
 
 export type IdentitySource = "EXPLICIT_ID" | "REGISTRY_KEY" | "SPATIAL_TENTATIVE" | "UNRESOLVED"
 
