@@ -65,6 +65,7 @@ StarterPlayer/
             ├── LifecycleManager.luau
             ├── CameraModeDetector.luau
             ├── CameraPresentationController.luau
+            ├── VisorPresentationManager.luau
             ├── VisorShell.luau
             ├── VisorActivation.luau
             └── SystemBootstrap.client.luau
@@ -365,18 +366,15 @@ CameraPresentationController
      v
 SystemBootstrap
      |
-     +----------------------+
-     |                      |
-     v                      v
-VisorPresentationManager
+     +------------------------------+
+     |                              |
+     v                              v
+VisorPresentationManager       VisorActivation
      |
      +----------------------+------------------+
      |                      |                  |
      v                      v                  v
 VisorShell             ReticleController   Future mode layers
-     |
-     v
-VisorActivation
 
 The detector determines the current camera state.
 
