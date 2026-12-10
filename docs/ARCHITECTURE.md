@@ -74,6 +74,8 @@ StarterPlayer/
         ├── HUD/
         │   ├── ReticleController.luau
         │   ├── XRayVisualController.luau
+        │   ├── ThermalVisualController.luau
+        │   ├── ThermalHeatController.luau
         │   └── GuidanceMarkerRenderer.luau
         │
         └── Targeting/
@@ -441,6 +443,8 @@ Each visor remains a complete experience rather than a simple display filter. SC
 
 The current X-RAY presentation implementation is an initial central-reticle foundation: stationary circular rings and tick marks, plus a bounded scanning pip that moves independently of camera movement. Candidate tracking, target silhouettes, occlusion-aware rendering, and target-specific information panels remain separate future work. The reticle does not imply that a target has been acquired.
 
+The current THERMAL presentation foundation uses a stationary triangular frame in the shared StaticFrame layer and a separate inner hexagonal/tri-prong motif in DynamicReticle. It has no wandering pip and does not move with camera motion. ThermalHeatController separately creates client-side Highlight instances for discovered candidate Models whose HasHeatSignature attribute is explicitly true. Those highlights use an occluded depth mode and warm fill/outline colors. The controller does not infer heat from appearance, measure temperature, assign distance-based intensity tiers, or reveal untagged heat sources. The current boolean attribute is a registered heat-signature marker, not a temperature measurement.
+
 The states STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED belong to the deliberate SCAN workflow. They are not global states imposed on X-RAY or THERMAL. Those modes maintain their own visual-analysis behavior without being forced through a hold-to-scan lifecycle.
 
 Target discovery is independent of the active scan mode. The discovery layer identifies potential candidates; it does not decide whether a candidate can be investigated by SCAN, X-RAY, or THERMAL.
@@ -466,7 +470,7 @@ Cursor guidance, target selection, scan execution, and camera control are separa
 
 Changing the active scan mode cancels the previous scan-target selection and clears its in-progress scan state and progress. The new mode then evaluates the discovered candidates using its own eligibility rules. The cursor may begin guiding toward a newly eligible candidate, but this does not resume the canceled scan or begin a new one.
 
-Mode-change notification has one owner: VisorShell publishes through OnModeChanged, and SystemBootstrap's single subscription dispatches the event to ScanInputController, ScanCoordinator, ReticleController, and VisorTransitionController. These modules expose OnModeChanged handlers and do not subscribe independently. Each handler is isolated so a failure in one does not prevent the other mode-state updates.
+Mode-change notification has one owner: VisorShell publishes through OnModeChanged, and SystemBootstrap's single subscription dispatches the event to ScanInputController, ScanCoordinator, ReticleController, XRayVisualController, ThermalVisualController, ThermalHeatController, and VisorTransitionController. These modules expose OnModeChanged handlers and do not subscribe independently. Each handler is isolated so a failure in one does not prevent the other mode-state updates.
 
 The planned scan states remain separate from scan modes. A mode defines what kind of information is being investigated; a state defines the current stage of a deliberate scan. The scan flow is:
 
@@ -636,11 +640,13 @@ The repository includes CandidateDiscoveryService, ModeEligibilityFilter, Target
 
 This implementation includes DataAvailabilityController, ScanCoordinator, and ScanInputController. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
 
-XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level integration checks cover its layer ownership, mode gating, motion cancellation, and bootstrap lifecycle. Roblox Studio runtime validation and Luau strict typechecking remain outstanding.
+XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level integration checks cover its layer ownership, mode gating, motion cancellation, and bootstrap lifecycle.
+
+ThermalVisualController adds a stationary triangular frame in StaticFrame and a separate inner hexagonal/tri-prong motif in DynamicReticle. ThermalHeatController separately highlights discovered candidate Models with an explicit HasHeatSignature=true attribute using client-side Highlight instances. It does not measure temperature or infer heat signatures. Both controllers are started, mode-dispatched, presentation-gated, updated, and destroyed by SystemBootstrap. Source-level integration checks cover their module loading, mode gating, presentation state, heat-highlight ownership, and all three cleanup paths. Roblox Studio visual/runtime validation and Luau strict typechecking remain outstanding.
 
 ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. The current base scan result is the latest archived result held by ScanCoordinator. These modules do not provide the full visor-specific rendering experience by themselves.
 
-The implementation does not yet provide a full scan-result detail interface, the full X-RAY and THERMAL visual-analysis experiences, SessionCodex, world annotations, or complete environmental analysis. SessionCodex and multi-record session history remain planned work.
+The implementation does not yet provide a full scan-result detail interface, complete X-RAY target tracking and silhouette rendering, broader THERMAL environmental analysis, SessionCodex, world annotations, or multi-record session history. The current Thermal heat highlight is limited to explicitly registered candidate Models and is not a general environmental heat sensor.
 
 Remaining planned work
 
