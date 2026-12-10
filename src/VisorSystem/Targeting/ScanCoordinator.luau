@@ -16,6 +16,18 @@ type TargetCandidate = Types.TargetCandidate
 type ScanMode = VisorTypes.ScanMode
 type ScanState = "STANDBY" | "TARGET_ACQUIRED" | "ANALYZING" | "ARCHIVED"
 type ScanResult = VisorTypes.SnapshotRecord
+type TargetProperties = {
+	hasHealth: boolean,
+	health: number?,
+	maxHealth: number?,
+	isAlive: boolean?,
+	isMoving: boolean?,
+	velocity: Vector3,
+	isAnchored: boolean?,
+	hasHumanoid: boolean,
+	isPlayer: boolean,
+	isNPC: boolean?,
+}
 
 export type ScanSnapshot = {
 	state: ScanState,
@@ -135,7 +147,7 @@ end
 
 local function makeBaseScanResult(
 	candidate: TargetCandidate,
-	properties: TargetCandidate["properties"]
+	properties: TargetProperties
 ): ScanResult
 	local velocity = properties.velocity
 	local velocityValue = if typeof(velocity) == "Vector3"
