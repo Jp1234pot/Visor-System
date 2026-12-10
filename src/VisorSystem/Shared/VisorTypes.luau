@@ -7,6 +7,7 @@ export type CameraState =
 	| "LEAVING_FIRST_PERSON"
 
 export type ScanMode = "SCAN" | "X_RAY" | "THERMAL"
+export type ModeChangedCallback = (newMode: ScanMode, previousMode: ScanMode) -> ()
 
 export type IdentitySource = "EXPLICIT_ID" | "REGISTRY_KEY" | "SPATIAL_TENTATIVE" | "UNRESOLVED"
 
@@ -71,6 +72,8 @@ export type VisorShellContract = {
 	Mount: (self: any) -> boolean,
 	SetFrameVisible: (self: any, visible: boolean) -> (),
 	SetMode: (self: any, mode: ScanMode) -> boolean,
+	GetMode: (self: any) -> ScanMode,
+	OnModeChanged: (self: any, listener: ModeChangedCallback) -> DisconnectFn,
 	Destroy: (self: any) -> (),
 }
 

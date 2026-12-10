@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
+local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
 
@@ -12,6 +13,7 @@ type TargetCandidate = Types.TargetCandidate
 type TargetSnapshot = Types.TargetSnapshot
 type VisorConfig = Types.VisorConfig
 type LockStateListener = Types.LockStateListener
+type ScanMode = VisorTypes.ScanMode
 
 local Constants = VisorConfigs.Constants
 
@@ -195,7 +197,7 @@ function TargetLockController.Release(): TargetSnapshot
 	return publish()
 end
 
-function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig): TargetSnapshot
+function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig, mode: ScanMode?): TargetSnapshot
 	local dt = if deltaTime == deltaTime and deltaTime > 0 then math.min(deltaTime, 0.25) else 0
 
 	if not visorConfig.allowsLockOn then
@@ -218,7 +220,7 @@ function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig
 	local startedAcquisition = false
 
 	if state == "IDLE" then
-		local best = TargetDetector.GetBestCandidate()
+		local best = TargetDetector.GetBestCandidate(nil, mode)
 
 		if not best then
 			return makeSnapshot()
@@ -235,7 +237,7 @@ function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig
 		-- Only perform another full search on subsequent updates.
 		local best = if startedAcquisition
 			then currentCandidate
-			else TargetDetector.GetBestCandidate()
+			else TargetDetector.GetBestCandidate(nil, mode)
 
 		if not best then
 			clearTarget()
@@ -266,7 +268,7 @@ function TargetLockController.Update(deltaTime: number, visorConfig: VisorConfig
 			return publish()
 		end
 
-		local refreshed = TargetDetector.GetCandidateForModel(previous.model)
+		local refreshed = TargetDetector.GetCandidateForModel(previous.model, nil, mode)
 		if not refreshed then
 			enterLostState()
 			return publish()

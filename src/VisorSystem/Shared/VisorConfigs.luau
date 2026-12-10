@@ -59,6 +59,21 @@ local VisorConfigs: { [Types.VisorId]: Types.VisorConfig } = {
 		transitionDuration = SystemConstants.VISOR_TRANSITION_DURATION_SECONDS,
 	},
 
+	XRay = {
+		id = "XRay",
+		hudSectionName = "XRayHud",
+		tintColor = Color3.fromRGB(35, 110, 170),
+		tintTransparency = 0.86,
+		colorCorrectionTint = Color3.fromRGB(120, 205, 255),
+		saturation = -0.2,
+		contrast = 0.2,
+		bracketColor = Color3.fromRGB(95, 205, 255),
+		reticleColor = Color3.fromRGB(145, 225, 255),
+		allowsLockOn = false,
+		allowsScanning = false,
+		transitionDuration = SystemConstants.VISOR_TRANSITION_DURATION_SECONDS,
+	},
+
 	Scan = {
 		id = "Scan",
 		hudSectionName = "ScanHud",
