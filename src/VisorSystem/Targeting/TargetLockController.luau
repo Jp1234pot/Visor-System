@@ -21,8 +21,6 @@ local state: Types.TargetLockState = "IDLE"
 local currentCandidate: TargetCandidate? = nil
 local acquisitionElapsed = 0
 local lostElapsed = 0
-local scanState: Types.ScanState = "IDLE"
-local scanProgress = 0
 
 local listeners: { [LockStateListener]: boolean } = {}
 
@@ -124,8 +122,6 @@ local function makeSnapshot(): TargetSnapshot
 		distanceStuds = distanceStuds,
 		isScannable = if usable then candidate and candidate.isScannable or false else false,
 		isScanned = if usable then candidate and candidate.isScanned or false else false,
-		scanState = scanState,
-		scanProgress = scanProgress,
 		acquisitionProgress = math.clamp(
 			acquisitionElapsed / math.max(Constants.ACQUISITION_DURATION_SECONDS, 0.001),
 			0,
@@ -152,16 +148,12 @@ local function clearTarget(): ()
 	currentCandidate = nil
 	acquisitionElapsed = 0
 	lostElapsed = 0
-	scanState = "IDLE"
-	scanProgress = 0
 	state = "IDLE"
 end
 
 local function enterLostState(): ()
 	state = "LOST"
 	lostElapsed = 0
-	scanState = "IDLE"
-	scanProgress = 0
 end
 
 local function sameTarget(a: TargetCandidate?, b: TargetCandidate?): boolean
