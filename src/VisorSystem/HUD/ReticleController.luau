@@ -98,6 +98,7 @@ local function buildGui(parentLayer: Frame): Frame
 		color
 	)
 	center.BackgroundTransparency = 1
+	center.Visible = VisorShell.GetMode() ~= "X_RAY"
 
 	local thickness = 2
 	local length = 10
@@ -302,9 +303,13 @@ function ReticleController.Update(deltaTime: number): ()
 end
 
 function ReticleController.OnModeChanged(
-	_newMode: VisorShell.ScanModeName,
+	newMode: VisorShell.ScanModeName,
 	_previousMode: VisorShell.ScanModeName
 ): ()
+	if reticle then
+		reticle.Visible = newMode ~= "X_RAY"
+	end
+
 	-- Clear any prior lock immediately; the next bootstrap tick refreshes guidance.
 	TargetLockController.Release()
 	GuidanceMarkerRenderer.Update({
