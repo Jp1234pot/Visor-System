@@ -223,10 +223,14 @@ local function syncVisibility(): ()
 	local dynamicFrame = dynamicRoot
 
 	if staticFrame then
-		staticFrame.Visible = visible
+		pcall(function()
+			staticFrame.Visible = visible
+		end)
 	end
 	if dynamicFrame then
-		dynamicFrame.Visible = visible
+		pcall(function()
+			dynamicFrame.Visible = visible
+		end)
 	end
 
 	if not visible then
