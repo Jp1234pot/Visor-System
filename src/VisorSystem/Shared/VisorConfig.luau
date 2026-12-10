@@ -87,7 +87,7 @@ VisorScope = "Visor",
 },
 Shell = {
 StartVisible = false,
-DefaultModeName = "BIO_SCAN",
+DefaultModeName = "SCAN",
 },
 }
 
