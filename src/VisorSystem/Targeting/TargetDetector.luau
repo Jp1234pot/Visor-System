@@ -1,7 +1,6 @@
 --!strict
 
 local Players = game:GetService("Players")
-local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
@@ -10,6 +9,9 @@ local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local ScanIdentity = require(SharedFolder:WaitForChild("ScanIdentity"))
 local TargetPropertyCollector = require(
 	script.Parent:WaitForChild("TargetPropertyCollector")
+)
+local CandidateDiscoveryService = require(
+	script.Parent:WaitForChild("CandidateDiscoveryService")
 )
 
 type TargetCandidate = Types.TargetCandidate
@@ -213,7 +215,7 @@ function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
 	local bestCenterDelta = math.huge
 	local bestDistance = math.huge
 
-	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
+	for _, taggedInstance in ipairs(CandidateDiscoveryService.GetCandidates()) do
 		local model, focusPart = resolveModel(taggedInstance)
 
 		if model and focusPart then
@@ -263,7 +265,7 @@ function TargetDetector.GetCandidateForModel(
 		return nil
 	end
 
-	for _, taggedInstance in ipairs(CollectionService:GetTagged(Constants.TARGET_TAG)) do
+	for _, taggedInstance in ipairs(CandidateDiscoveryService.GetCandidates()) do
 		local resolvedModel, focusPart = resolveModel(taggedInstance)
 
 		if resolvedModel == model and focusPart then
