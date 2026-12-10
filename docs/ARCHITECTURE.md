@@ -80,7 +80,7 @@ Shared| Configuration, types, identity, serialization
 Core| Initialization, lifecycle, camera state, discovery coordination
 Startup| Startup presentation and transitions
 Input| Input recognition and device-specific controls
-Modes| BIO SCAN, OBJECT SCAN, ENV SCAN
+Modes| SCAN, X-RAY, THERMAL
 WorldVisuals| Reticles, annotations, connectors, scene effects
 Interface| Visor presentation, scan information, codex
 Audio| Audio feedback
@@ -184,19 +184,23 @@ Owns the first-person activation overlay and its entry and exit presentation.
 
 It has an independent interface container and does not depend on VisorShell for its lifetime.
 
-4.3 Future Core Modules
+4.3 Scanning Modules and Remaining Core Work
 
-The following modules belong to the broader architecture:
+The following targeting and scan modules are present in the repository:
 
 Module| Responsibility
-CandidateDiscoveryService| Discovers potential scan candidates
-ModeEligibilityFilter| Determines candidate eligibility for a scan mode
-TargetLockController| Manages the currently selected target
-ScanCoordinator| Coordinates scan requests and results
-DataAvailabilityController| Determines which information is actually available
-SessionCodex| Maintains session-local discovery records
+CandidateDiscoveryService| Maintains the client-visible set of tagged scan candidates
+ModeEligibilityFilter| Determines candidate eligibility independently for SCAN, X-RAY, and THERMAL
+TargetDetector| Resolves candidates and constructs current target observations
+TargetPropertyCollector| Collects currently accessible target properties
+TargetLockController| Maintains the legacy visual target-lock state
+CursorGuidanceController| Produces read-only candidate markers and offscreen guidance
+DataAvailabilityController| Converts mode-relevant observations into availability-labelled snapshot data
+ScanCoordinator| Coordinates explicit scan requests, analysis progress, cancellation, and the latest archived result
 
-These modules must follow the same client-only and information-availability boundaries.
+SessionCodex remains planned work. The presence of these modules does not imply that every mode-specific analysis source, scan input, result interface, or Codex behavior is implemented.
+
+All scanning modules must follow the same client-only and information-availability boundaries.
 
 5. Dependency Architecture
 
@@ -391,6 +395,12 @@ Target discovery is independent of the active scan mode. The discovery layer ide
 
 Mode eligibility is evaluated separately. A candidate may remain discoverable while being ineligible for the current mode. The eligibility result must distinguish eligible, ineligible, and unknown when the available client-side information is insufficient to decide.
 
+The current ScanCoordinator accepts a deliberately supplied Model through BeginScan(). It re-resolves that model against the current candidate set and current mode before beginning. It does not select the nearest guidance marker or treat target locking as scan input. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. A mode change or loss of target availability cancels an in-progress scan. Leaving the active visor presentation also cancels an in-progress scan.
+
+DataAvailabilityController records mode-relevant fields with one of three statuses: AVAILABLE, UNAVAILABLE, or UNKNOWN. Missing properties are not converted into false values. The result is serialized through SnapshotSerializer, so live Instance references are not retained in the archived data.
+
+The current collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. SCAN collects available humanoid, health, movement, and player/NPC observations. X-RAY collects assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. THERMAL currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and temperature measurement do not yet have dedicated data sources.
+
 The scan guidance layer displays dim corner brackets on a capped set of visible eligible candidates simultaneously. The nearest visible eligible candidate, measured from the screen center with world distance as a tie-breaker, receives expanded and brighter brackets. Nearby eligible candidates outside the viewport may receive edge arrows that point toward their projected direction. These markers communicate possible scan targets only; they do not select a target, begin analysis, or modify the camera. Unknown eligibility is never displayed as eligible.
 
 Cursor guidance, target selection, scan execution, and camera control are separate responsibilities:
@@ -560,11 +570,24 @@ The following modules have passed individual static review:
 
 These approvals do not establish runtime correctness, integration correctness, or strict typechecker success.
 
-Broader architecture
+Scanning foundation
 
-The remaining scanning, discovery, input, annotation, codex, and interface modules belong to the planned architecture.
+The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
 
-Their implementation and integration status must be verified against the repository source before being described as complete.
+This implementation adds DataAvailabilityController and ScanCoordinator. These modules provide a deliberate scan-request API and a mode-labelled, availability-aware snapshot pipeline. They do not yet provide a player-facing scan input, scan-result interface, SessionCodex, or complete environmental analysis.
+
+The current scan result is the latest archived result held by ScanCoordinator. SessionCodex and multi-record session history remain planned work.
+
+Remaining planned work
+
+- Explicit scan input and deliberate target-selection interface.
+- Mode-specific analysis beyond the currently available candidate properties.
+- Dedicated environmental sources for lighting, sound, hazards, and thermal measurements.
+- Scan-result presentation.
+- World annotations and SessionCodex.
+- Remaining input, audio, and interface modules.
+
+Repository source remains the authority for implementation status. Static source inspection does not establish runtime correctness or Studio integration.
 
 ---
 
