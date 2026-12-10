@@ -19,6 +19,7 @@ export type Stage1Modules = {
 	VisorPresentationManager: any,
 	VisorTransitionController: any,
 	ReticleController: any,
+	XRayVisualController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
 	ScanInputController: any,
@@ -148,6 +149,7 @@ local function loadOrderedModules(): Stage1Modules
 	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
 	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
+	local xRayVisualController = resolveModule(hudFolder, "VisorSystem/HUD", "XRayVisualController")
 	local candidateDiscoveryService = resolveModule(
 		targetingFolder,
 		"VisorSystem/Targeting",
@@ -178,6 +180,7 @@ local function loadOrderedModules(): Stage1Modules
 		VisorPresentationManager = visorPresentationManager,
 		VisorTransitionController = visorTransitionController,
 		ReticleController = reticleController,
+		XRayVisualController = xRayVisualController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
 		ScanInputController = scanInputController,
@@ -249,12 +252,14 @@ local function applyPresentationState(
 		modules.VisorShell.SetFrameVisible(true)
 		modules.VisorPresentationManager.SetVisible(true)
 		modules.ReticleController.SetVisible(true)
+		modules.XRayVisualController.SetPresentationActive(true)
 		modules.ScanInputController.SetEnabled(true)
 	else
 		modules.VisorTransitionController.SetPresentationActive(false)
 		modules.ScanInputController.SetEnabled(false)
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.ReticleController.SetVisible(false)
+		modules.XRayVisualController.SetPresentationActive(false)
 		modules.VisorPresentationManager.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
 	end
@@ -283,6 +288,10 @@ local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 	end
 
 	modules.ReticleController.SetVisible(false)
+	if modules.XRayVisualController.Start() ~= true then
+		error("SystemBootstrap failed to start XRayVisualController", 2)
+	end
+	modules.XRayVisualController.SetPresentationActive(false)
 end
 
 local function bindPresentationCallback(modules: Stage1Modules, expectedToken: number): ()
@@ -319,6 +328,13 @@ local function bindModeChangedCallback(modules: Stage1Modules): ()
 			warn("[VisorSystem] ReticleController mode-change handler failed:", reticleError)
 		end
 
+		local xRayOk, xRayError = pcall(function()
+			modules.XRayVisualController.OnModeChanged(newMode, previousMode)
+		end)
+		if not xRayOk then
+			warn("[VisorSystem] XRayVisualController mode-change handler failed:", xRayError)
+		end
+
 		local transitionOk, transitionError = pcall(function()
 			modules.VisorTransitionController.OnModeChanged(newMode, previousMode)
 		end)
@@ -353,6 +369,7 @@ local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: num
 		runtimeUpdateAccumulator %= UPDATE_INTERVAL_SECONDS
 		modules.ScanCoordinator.Update(updateDeltaTime)
 		modules.ReticleController.Update(updateDeltaTime)
+		modules.XRayVisualController.Update(updateDeltaTime)
 	end)
 	modules.LifecycleManager.TrackConnection(runtimeUpdateConnection, modules.VisorConfig.Lifecycle.BootstrapScope)
 end
@@ -408,6 +425,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		pcall(function()
 			modules.VisorTransitionController.Stop()
 		end)
+		pcall(function()
+			modules.XRayVisualController.Stop()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -419,6 +439,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		end
 		pcall(function()
 			modules.ReticleController.Destroy()
+		end)
+		pcall(function()
+			modules.XRayVisualController.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -505,6 +528,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		pcall(function()
 			modules.VisorTransitionController.Stop()
 		end)
+		pcall(function()
+			modules.XRayVisualController.Stop()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -516,6 +542,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		end
 		pcall(function()
 			modules.ReticleController.Destroy()
+		end)
+		pcall(function()
+			modules.XRayVisualController.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -576,10 +605,16 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 			modules.VisorTransitionController.Stop()
 		end)
 		pcall(function()
+			modules.XRayVisualController.Stop()
+		end)
+		pcall(function()
 			modules.VisorShell.SetFrameVisible(false)
 		end)
 		pcall(function()
 			modules.ReticleController.Destroy()
+		end)
+		pcall(function()
+			modules.XRayVisualController.Destroy()
 		end)
 		pcall(function()
 			modules.VisorShell.Destroy()
