@@ -391,6 +391,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 
 	if modules then
 		pcall(function()
+			modules.CandidateDiscoveryService.Stop()
+		end)
+		pcall(function()
 			modules.CameraPresentationController.Stop()
 		end)
 		pcall(function()
