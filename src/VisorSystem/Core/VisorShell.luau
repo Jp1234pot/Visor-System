@@ -11,6 +11,7 @@ local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 
 export type ScanModeName = "SCAN" | "X_RAY" | "THERMAL"
+export type ModeChangedListener = (newMode: ScanModeName, previousMode: ScanModeName) -> ()
 
 local VISOR_SCOPE: VisorTypes.LifecycleScope = VisorConfig.Lifecycle.VisorScope
 
@@ -37,6 +38,7 @@ local screenGui: ScreenGui? = nil
 local mainFrame: Frame? = nil
 local currentMode: ScanModeName = resolveDefaultMode()
 local isMounted: boolean = false
+local modeChangedListeners: { [ModeChangedListener]: boolean } = {}
 
 local function getPlayerGui(): PlayerGui?
 	local localPlayer = Players.LocalPlayer
@@ -72,6 +74,22 @@ local function resolveStartVisible(): boolean
 	return false
 end
 
+local function publishModeChanged(newMode: ScanModeName, previousMode: ScanModeName): ()
+	local listeners: { ModeChangedListener } = {}
+	for listener in pairs(modeChangedListeners) do
+		table.insert(listeners, listener)
+	end
+
+	for _, listener in ipairs(listeners) do
+		if modeChangedListeners[listener] then
+			local ok, err = pcall(listener, newMode, previousMode)
+			if not ok then
+				warn("[VisorSystem] Mode-changed listener failed:", err)
+			end
+		end
+	end
+end
+
 local function createMinimalShellHierarchy(parentGui: PlayerGui, startVisible: boolean): (ScreenGui, Frame)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "VisorSystemShellGui"
@@ -87,7 +105,7 @@ local function createMinimalShellHierarchy(parentGui: PlayerGui, startVisible: b
 	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
 	frame.Visible = startVisible
-	frame.SetAttribute(frame, "ActiveScanMode", currentMode)
+	frame:SetAttribute("ActiveScanMode", currentMode)
 	frame.Parent = gui
 
 	return gui, frame
@@ -129,11 +147,35 @@ function VisorShell.SetFrameVisible(_selfOrVisible: any, maybeVisible: any): ()
 	mainFrame.Visible = visibleArg
 end
 
+function VisorShell.OnModeChanged(_selfOrListener: any, maybeListener: any?): () -> ()
+	local listener = if type(_selfOrListener) == "function" then _selfOrListener else maybeListener
+	if type(listener) ~= "function" then
+		return function() end
+	end
+
+	local typedListener = listener :: ModeChangedListener
+	modeChangedListeners[typedListener] = true
+
+	local connected = true
+	return function()
+		if not connected then
+			return
+		end
+		connected = false
+		modeChangedListeners[typedListener] = nil
+	end
+end
+
 function VisorShell.SetMode(_selfOrMode: any, maybeMode: any): boolean
 	local rawMode = if type(_selfOrMode) == "string" then _selfOrMode else maybeMode
 	local resolvedMode = normalizeMode(rawMode)
 	if not resolvedMode then
 		return false
+	end
+
+	local previousMode = currentMode
+	if resolvedMode == previousMode then
+		return true
 	end
 
 	currentMode = resolvedMode
@@ -142,6 +184,9 @@ function VisorShell.SetMode(_selfOrMode: any, maybeMode: any): boolean
 			(mainFrame :: Frame):SetAttribute("ActiveScanMode", currentMode)
 		end)
 	end
+
+	-- Synchronous by design: scan owners clear state before SetMode returns.
+	publishModeChanged(resolvedMode, previousMode)
 
 	return true
 end
@@ -157,6 +202,7 @@ function VisorShell.Destroy(_self: any?): ()
 	screenGui = nil
 	mainFrame = nil
 	isMounted = false
+	table.clear(modeChangedListeners)
 
 	if frameToDestroy ~= nil then
 		pcall(function()
