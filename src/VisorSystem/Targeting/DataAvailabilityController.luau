@@ -3,7 +3,6 @@
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
-local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local SnapshotSerializer = require(SharedFolder:WaitForChild("SnapshotSerializer"))
 local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
 
