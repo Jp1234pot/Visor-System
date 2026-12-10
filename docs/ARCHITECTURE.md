@@ -387,38 +387,59 @@ The original design keeps the three modes as complete experiences rather than si
 
 Scan operating states remain separate from scan modes. The planned states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. A mode defines what kind of information is being investigated; a state defines the current stage of that scan.
 
-Acquisition and lock are automatic. In first-person, a tap opens the mode selector and holding the scan input begins analysis of a locked, eligible target. In third-person, there is no scan button; the system automatically acquires and tracks within the camera area. Locking controls the reticle and annotations and must never take control of the camera. Eligibility, scan progress, obstruction-related pauses, partial/standard/complete information, and session-local codex archival remain separate concerns.
+Target discovery is independent of the active scan mode. The discovery layer identifies potential candidates; it does not decide whether a candidate can be investigated by SCAN, X-RAY, or THERMAL.
 
-The broader scan flow is:
+Mode eligibility is evaluated separately. A candidate may remain discoverable while being ineligible for the current mode. The eligibility result must distinguish eligible, ineligible, and unknown when the available client-side information is insufficient to decide.
+
+The scan cursor provides continuous visual guidance toward the nearest eligible candidate. "Nearest" is evaluated relative to the cursor's guidance anchor in screen space, with the candidate's projected position used as the visual destination. The indicator moves toward that destination; it does not rotate, steer, or otherwise modify the camera. It does not automatically select a scan session or begin analysis. If no eligible candidate is available, the indicator returns to its neutral presentation.
+
+Cursor guidance, target selection, scan execution, and camera control are separate responsibilities:
+
+- Cursor guidance visually points toward an eligible candidate.
+- Scan-target selection is the candidate deliberately selected for a scan.
+- Scan execution begins only after the player's explicit scan input.
+- Camera follow is disabled by default. If a future camera-follow feature is explicitly enabled, it must be owned by a separate camera-presentation contract and must not be an implicit side effect of cursor guidance.
+
+Changing the active scan mode cancels the previous scan-target selection and clears its in-progress scan state and progress. The new mode then evaluates the discovered candidates using its own eligibility rules. The cursor may begin guiding toward a newly eligible candidate, but this does not resume the canceled scan or begin a new one.
+
+The planned scan states remain separate from scan modes. A mode defines what kind of information is being investigated; a state defines the current stage of a deliberate scan. The scan flow is:
 
 Input
   |
   v
-Target Discovery
+Candidate Discovery
   |
   v
 Mode Eligibility
   |
-  v
-Target Lock
+  +-----------------------------+
+  |                             |
+  v                             v
+Cursor Guidance            Deliberate Target Selection
+  |                             |
+  |                             v
+  |                        Explicit Scan Input
+  |                             |
+  |                             v
+  |                        Scan Coordinator
+  |                             |
+  |                             v
+  |                        Data Availability
+  |                             |
+  |                             v
+  |                        Snapshot / Scan Result
+  |                             |
+  |                    +--------+--------+
+  |                    |                 |
+  |                    v                 v
+  |              Scan Presentation  Session Codex
   |
   v
-Scan Coordinator
-  |
-  v
-Data Availability
-  |
-  v
-Snapshot / Scan Result
-  |
-  +----------------------+
-  |                      |
-  v                      v
-Scan Presentation    Session Codex
+Visual Attention Only
 
 This represents the intended architecture, not a claim that all scan modules are currently implemented.
 
-Scanning must not disable player movement or camera control.
+Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
 10. Identity and Information Integrity
 
