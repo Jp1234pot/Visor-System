@@ -60,20 +60,22 @@ StarterPlayer/
         │   ├── ScanIdentity.luau
         │   └── SnapshotSerializer.luau
         │
-        └── Core/
-            ├── SessionRunCounter.luau
-            ├── LifecycleManager.luau
-            ├── CameraModeDetector.luau
-            ├── CameraPresentationController.luau
-            ├── VisorPresentationManager.luau
-            ├── VisorShell.luau
-            ├── VisorActivation.luau
-            └── SystemBootstrap.client.luau
+        ├── Core/
+        │   ├── SessionRunCounter.luau
+        │   ├── LifecycleManager.luau
+        │   ├── CameraModeDetector.luau
+        │   ├── CameraPresentationController.luau
+        │   ├── VisorPresentationManager.luau
+        │   ├── VisorShell.luau
+        │   ├── VisorActivation.luau
+        │   └── SystemBootstrap.client.luau
         │
-        └── HUD/
-            ├── ReticleController.luau
-            └── GuidanceMarkerRenderer.luau
-
+        ├── HUD/
+        │   ├── ReticleController.luau
+        │   └── GuidanceMarkerRenderer.luau
+        │
+        └── Targeting/
+            └── Targeting and scan modules
 The repository's "src/" directory may organize source files differently. The deployment hierarchy above describes the intended runtime placement, not necessarily the repository's directory structure.
 
 3.2 Architectural module groups
