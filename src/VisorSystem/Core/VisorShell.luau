@@ -10,8 +10,8 @@ local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 
-export type ScanModeName = "SCAN" | "X_RAY" | "THERMAL"
-export type ModeChangedListener = (newMode: ScanModeName, previousMode: ScanModeName) -> ()
+export type ScanModeName = VisorTypes.ScanMode
+export type ModeChangedListener = VisorTypes.ModeChangedCallback
 
 local VISOR_SCOPE: VisorTypes.LifecycleScope = VisorConfig.Lifecycle.VisorScope
 

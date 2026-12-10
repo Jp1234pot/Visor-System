@@ -1,9 +1,11 @@
 --!strict
 
-local Types = require(script.Parent.Parent:WaitForChild("Shared"):WaitForChild("Types"))
+local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
+local Types = require(SharedFolder:WaitForChild("Types"))
+local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 
 export type Eligibility = "ELIGIBLE" | "INELIGIBLE" | "UNKNOWN"
-export type ScanMode = "SCAN" | "X_RAY" | "THERMAL"
+export type ScanMode = VisorTypes.ScanMode
 
 local ModeEligibilityFilter = {}
 

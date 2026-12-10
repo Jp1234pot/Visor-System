@@ -1,6 +1,6 @@
 --!strict
 
-export type VisorId = "Combat" | "Thermal" | "Scan"
+export type VisorId = "Combat" | "Thermal" | "Scan" | "XRay"
 export type CameraAimMode = "StandardLockOn" | "FreeAimLockOn"
 export type TargetLockState =
 	"IDLE"

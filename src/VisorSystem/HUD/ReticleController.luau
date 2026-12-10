@@ -10,7 +10,6 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
-local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
 local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
 local GuidanceMarkerRenderer = require(script.Parent:WaitForChild("GuidanceMarkerRenderer"))
@@ -19,7 +18,8 @@ local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 type TargetSnapshot = Types.TargetSnapshot
 
 local SCOPE = VisorConfig.Lifecycle.VisorScope
-local ACTIVE_CONFIG = VisorConfigs.Visors.Combat
+local LOCK_DISABLED_CONFIG = table.clone(VisorConfigs.Visors.Combat)
+LOCK_DISABLED_CONFIG.allowsLockOn = false
 
 local ReticleController = {}
 
@@ -32,10 +32,6 @@ local distanceLabel: TextLabel? = nil
 local isRunning = false
 local isVisible = false
 
-local runGeneration = 0
-local updateThread: thread? = nil
-
-local UPDATE_INTERVAL_SECONDS = 0.1
 
 local function createFrame(
 	parent: Instance,
@@ -92,7 +88,7 @@ local function buildGui(playerGui: PlayerGui)
 	container.BackgroundTransparency = 1
 	container.Parent = gui
 
-	local color = ACTIVE_CONFIG.reticleColor
+	local color = VisorConfigs.Visors.Combat.reticleColor
 
 	local center = createFrame(
 		container,
@@ -199,7 +195,7 @@ local function setTextColor(color: Color3)
 	end
 end
 
-local function renderSnapshot(snapshot: TargetSnapshot)
+local function renderSnapshot(snapshot: TargetSnapshot, lockOnAllowed: boolean)
 	local target = snapshot.targetModel
 	local hasTarget = target ~= nil and snapshot.state ~= "IDLE" and snapshot.state ~= "LOST"
 
@@ -212,7 +208,7 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 	end
 
 	if stateLabel then
-		local stateText = snapshot.state
+		local stateText = if not lockOnAllowed then "LOCK DISABLED" else snapshot.state
 		if snapshot.state == "LOCKED" and not snapshot.onScreen then
 			stateText = "LOCKED / OFFSCREEN"
 		elseif snapshot.state == "TEMPORARILY_OCCLUDED" then
@@ -221,7 +217,7 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 			stateText = string.format("ACQUIRING %d%%", math.floor(snapshot.acquisitionProgress * 100 + 0.5))
 		elseif snapshot.state == "LOST" then
 			stateText = "TARGET LOST"
-		elseif snapshot.state == "IDLE" then
+		elseif snapshot.state == "IDLE" and lockOnAllowed then
 			stateText = "SEARCHING"
 		end
 		stateLabel.Text = stateText
@@ -233,10 +229,10 @@ local function renderSnapshot(snapshot: TargetSnapshot)
 			else ""
 	end
 
-	local color = ACTIVE_CONFIG.reticleColor
-	if snapshot.state == "LOCKED" then
-		color = ACTIVE_CONFIG.bracketColor
-	elseif snapshot.state == "TEMPORARILY_OCCLUDED" or snapshot.state == "LOST" then
+	local color = VisorConfigs.Visors.Combat.reticleColor
+	if snapshot.state == "LOCKED" and lockOnAllowed then
+		color = VisorConfigs.Visors.Combat.bracketColor
+	elseif lockOnAllowed and (snapshot.state == "TEMPORARILY_OCCLUDED" or snapshot.state == "LOST") then
 		color = Color3.fromRGB(255, 105, 90)
 	end
 
@@ -268,56 +264,38 @@ function ReticleController.Start(): boolean
 
 	isRunning = true
 	ReticleController.SetVisible(isVisible)
-
-	runGeneration += 1
-	local thisGeneration = runGeneration
-
-	local thread = task.spawn(function()
-		while isRunning and runGeneration == thisGeneration do
-			local deltaTime = task.wait(UPDATE_INTERVAL_SECONDS)
-
-			-- Stop this scheduler if it has been superseded.
-			if not isRunning or runGeneration ~= thisGeneration then
-				break
-			end
-
-			-- Avoid target detection, raycasting, and HUD updates
-			-- while the visor is not being presented.
-			if isVisible then
-				local snapshot = TargetLockController.Update(
-					deltaTime,
-					ACTIVE_CONFIG
-				)
-				renderSnapshot(snapshot)
-
-				-- Visual-only guidance: no camera writes, scan selection, or scan start.
-				local modeName = VisorShell.GetMode()
-				local guidanceMode = if modeName == "X_RAY"
-					then "X_RAY"
-					elseif modeName == "THERMAL"
-					then "THERMAL"
-					else "SCAN"
-				local guidance = CursorGuidanceController.GetGuidance(guidanceMode)
-				GuidanceMarkerRenderer.Update(guidance)
-			end
-		end
-
-		if runGeneration == thisGeneration then
-			updateThread = nil
-		end
-	end)
-
-	updateThread = thread
-	LifecycleManager.TrackThread(thread, SCOPE)
-
 	return true
+end
+
+function ReticleController.Update(deltaTime: number): ()
+	if not isRunning or not isVisible then
+		return
+	end
+
+	local snapshot = TargetLockController.Update(deltaTime, LOCK_DISABLED_CONFIG)
+	renderSnapshot(snapshot, false)
+
+	-- Guidance remains a read-only presentation of the shell's current mode.
+	local modeName = VisorShell.GetMode()
+	local guidance = CursorGuidanceController.GetGuidance(modeName)
+	GuidanceMarkerRenderer.Update(guidance)
+end
+
+function ReticleController.OnModeChanged(
+	_newMode: VisorShell.ScanModeName,
+	_previousMode: VisorShell.ScanModeName
+): ()
+	-- Clear any prior lock immediately; the next bootstrap tick refreshes guidance.
+	TargetLockController.Release()
+	GuidanceMarkerRenderer.Update({
+		markers = {},
+		edgeArrows = {},
+		primaryPosition = nil,
+	})
 end
 
 function ReticleController.Stop()
 	isRunning = false
-	runGeneration += 1
-	updateThread = nil
-
 	TargetLockController.Release()
 	ReticleController.SetVisible(false)
 end

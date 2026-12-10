@@ -1,6 +1,7 @@
 --!strict
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local PRESERVED_RUN_COUNTER_KEY: string = "SessionRunCounter"
 
@@ -31,7 +32,12 @@ local hasRegisteredPreservedRunCounter: boolean = false
 local presentationActive: boolean = false
 local generationToken: number = 0
 local unsubscribePresentation: (() -> ())? = nil
+local unsubscribeModeChanged: (() -> ())? = nil
+local runtimeUpdateConnection: RBXScriptConnection? = nil
+local runtimeUpdateAccumulator = 0
 local cachedModules: Stage1Modules? = nil
+
+local UPDATE_INTERVAL_SECONDS = 0.1
 
 local function findVisorRoot(): Instance?
 	local current: Instance? = script
@@ -158,6 +164,23 @@ local function loadOrderedModules(): Stage1Modules
 	}
 end
 
+local function disconnectRuntimeUpdateLoop(): ()
+	local connection = runtimeUpdateConnection
+	runtimeUpdateConnection = nil
+	runtimeUpdateAccumulator = 0
+	if connection ~= nil then
+		connection:Disconnect()
+	end
+end
+
+local function disconnectModeChangedSubscription(): ()
+	local unsub = unsubscribeModeChanged
+	unsubscribeModeChanged = nil
+	if unsub ~= nil then
+		pcall(unsub)
+	end
+end
+
 local function disconnectPresentationSubscription(): ()
 	local unsub = unsubscribePresentation
 	unsubscribePresentation = nil
@@ -238,6 +261,41 @@ local function bindPresentationCallback(modules: Stage1Modules, expectedToken: n
 	end
 end
 
+local function bindModeChangedCallback(modules: Stage1Modules): ()
+	disconnectModeChangedSubscription()
+	local unsub = modules.VisorShell.OnModeChanged(function(newMode, previousMode)
+		modules.ReticleController.OnModeChanged(newMode, previousMode)
+	end)
+	if type(unsub) == "function" then
+		unsubscribeModeChanged = unsub
+	end
+end
+
+local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: number): ()
+	disconnectRuntimeUpdateLoop()
+	runtimeUpdateConnection = RunService.Heartbeat:Connect(function(deltaTime: number)
+		if not isTokenValid(expectedToken, true) then
+			disconnectRuntimeUpdateLoop()
+			return
+		end
+
+		if not presentationActive then
+			runtimeUpdateAccumulator = 0
+			return
+		end
+
+		runtimeUpdateAccumulator += math.max(0, deltaTime)
+		if runtimeUpdateAccumulator < UPDATE_INTERVAL_SECONDS then
+			return
+		end
+
+		local updateDeltaTime = runtimeUpdateAccumulator
+		runtimeUpdateAccumulator %= UPDATE_INTERVAL_SECONDS
+		modules.ReticleController.Update(updateDeltaTime)
+	end)
+	modules.LifecycleManager.TrackConnection(runtimeUpdateConnection, modules.VisorConfig.Lifecycle.BootstrapScope)
+end
+
 local function registerPreservedRunCounter(modules: Stage1Modules): ()
 	hasRegisteredPreservedRunCounter = false
 	if type(modules.LifecycleManager.RegisterPreserved) ~= "function" then
@@ -255,6 +313,8 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 	isInitialized = false
 	presentationActive = false
 	disconnectPresentationSubscription()
+	disconnectModeChangedSubscription()
+	disconnectRuntimeUpdateLoop()
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
@@ -332,6 +392,8 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 	isRunning = false
 	presentationActive = false
 	disconnectPresentationSubscription()
+	disconnectModeChangedSubscription()
+	disconnectRuntimeUpdateLoop()
 	if not canContinuePreservingCleanup(token) then
 		return
 	end
@@ -388,6 +450,8 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 	hasRegisteredPreservedRunCounter = false
 	presentationActive = false
 	disconnectPresentationSubscription()
+	disconnectModeChangedSubscription()
+	disconnectRuntimeUpdateLoop()
 
 	if modules then
 		pcall(function()
@@ -450,6 +514,7 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	end
 
 	bindPresentationCallback(modules, token)
+	bindModeChangedCallback(modules)
 	modules.CameraPresentationController.Start()
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after starting CameraPresentationController", 2)
@@ -459,6 +524,8 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	if initialState == "ENTERING_FIRST_PERSON" or initialState == "FIRST_PERSON_ACTIVE" then
 		applyPresentationState(true, modules, token, true)
 	end
+
+	startRuntimeUpdateLoop(modules, token)
 end
 
 function SystemBootstrap.Initialize(_self: any?): boolean
@@ -568,7 +635,7 @@ function SystemBootstrap.RestartSystem(_self: any?): boolean
 end
 
 function SystemBootstrap.Shutdown(_self: any?): ()
-	if isShutdown and not isRunning and not isInitializing and not isRestarting and unsubscribePresentation == nil then
+	if isShutdown and not isRunning and not isInitializing and not isRestarting and unsubscribePresentation == nil and unsubscribeModeChanged == nil and runtimeUpdateConnection == nil then
 		return
 	end
 
