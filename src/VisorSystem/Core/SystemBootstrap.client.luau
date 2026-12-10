@@ -20,6 +20,8 @@ export type Stage1Modules = {
 	VisorTransitionController: any,
 	ReticleController: any,
 	XRayVisualController: any,
+	ThermalVisualController: any,
+	ThermalHeatController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
 	ScanInputController: any,
@@ -150,6 +152,8 @@ local function loadOrderedModules(): Stage1Modules
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
 	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
 	local xRayVisualController = resolveModule(hudFolder, "VisorSystem/HUD", "XRayVisualController")
+	local thermalVisualController = resolveModule(hudFolder, "VisorSystem/HUD", "ThermalVisualController")
+	local thermalHeatController = resolveModule(hudFolder, "VisorSystem/HUD", "ThermalHeatController")
 	local candidateDiscoveryService = resolveModule(
 		targetingFolder,
 		"VisorSystem/Targeting",
@@ -181,6 +185,8 @@ local function loadOrderedModules(): Stage1Modules
 		VisorTransitionController = visorTransitionController,
 		ReticleController = reticleController,
 		XRayVisualController = xRayVisualController,
+		ThermalVisualController = thermalVisualController,
+		ThermalHeatController = thermalHeatController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
 		ScanInputController = scanInputController,
@@ -253,6 +259,8 @@ local function applyPresentationState(
 		modules.VisorPresentationManager.SetVisible(true)
 		modules.ReticleController.SetVisible(true)
 		modules.XRayVisualController.SetPresentationActive(true)
+		modules.ThermalVisualController.SetPresentationActive(true)
+		modules.ThermalHeatController.SetPresentationActive(true)
 		modules.ScanInputController.SetEnabled(true)
 	else
 		modules.VisorTransitionController.SetPresentationActive(false)
@@ -260,6 +268,8 @@ local function applyPresentationState(
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.ReticleController.SetVisible(false)
 		modules.XRayVisualController.SetPresentationActive(false)
+		modules.ThermalVisualController.SetPresentationActive(false)
+		modules.ThermalHeatController.SetPresentationActive(false)
 		modules.VisorPresentationManager.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
 	end
@@ -292,6 +302,14 @@ local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 		error("SystemBootstrap failed to start XRayVisualController", 2)
 	end
 	modules.XRayVisualController.SetPresentationActive(false)
+	if modules.ThermalVisualController.Start() ~= true then
+		error("SystemBootstrap failed to start ThermalVisualController", 2)
+	end
+	modules.ThermalVisualController.SetPresentationActive(false)
+	if modules.ThermalHeatController.Start() ~= true then
+		error("SystemBootstrap failed to start ThermalHeatController", 2)
+	end
+	modules.ThermalHeatController.SetPresentationActive(false)
 end
 
 local function bindPresentationCallback(modules: Stage1Modules, expectedToken: number): ()
@@ -335,6 +353,20 @@ local function bindModeChangedCallback(modules: Stage1Modules): ()
 			warn("[VisorSystem] XRayVisualController mode-change handler failed:", xRayError)
 		end
 
+		local thermalVisualOk, thermalVisualError = pcall(function()
+			modules.ThermalVisualController.OnModeChanged(newMode, previousMode)
+		end)
+		if not thermalVisualOk then
+			warn("[VisorSystem] ThermalVisualController mode-change handler failed:", thermalVisualError)
+		end
+
+		local thermalHeatOk, thermalHeatError = pcall(function()
+			modules.ThermalHeatController.OnModeChanged(newMode, previousMode)
+		end)
+		if not thermalHeatOk then
+			warn("[VisorSystem] ThermalHeatController mode-change handler failed:", thermalHeatError)
+		end
+
 		local transitionOk, transitionError = pcall(function()
 			modules.VisorTransitionController.OnModeChanged(newMode, previousMode)
 		end)
@@ -370,6 +402,8 @@ local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: num
 		modules.ScanCoordinator.Update(updateDeltaTime)
 		modules.ReticleController.Update(updateDeltaTime)
 		modules.XRayVisualController.Update(updateDeltaTime)
+		modules.ThermalVisualController.Update(updateDeltaTime)
+		modules.ThermalHeatController.Update(updateDeltaTime)
 	end)
 	modules.LifecycleManager.TrackConnection(runtimeUpdateConnection, modules.VisorConfig.Lifecycle.BootstrapScope)
 end
@@ -428,6 +462,12 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		pcall(function()
 			modules.XRayVisualController.Stop()
 		end)
+		pcall(function()
+			modules.ThermalVisualController.Stop()
+		end)
+		pcall(function()
+			modules.ThermalHeatController.Stop()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -442,6 +482,12 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		end)
 		pcall(function()
 			modules.XRayVisualController.Destroy()
+		end)
+		pcall(function()
+			modules.ThermalVisualController.Destroy()
+		end)
+		pcall(function()
+			modules.ThermalHeatController.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
