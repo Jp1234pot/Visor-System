@@ -184,6 +184,12 @@ local function ensureReticle(): boolean
 
 	local okStatic, createdStatic = pcall(buildStaticFrame, staticLayer)
 	if not okStatic then
+		local partialStatic = staticLayer:FindFirstChild("XRayStaticReticle")
+		if partialStatic then
+			pcall(function()
+				partialStatic:Destroy()
+			end)
+		end
 		return false
 	end
 
@@ -192,6 +198,12 @@ local function ensureReticle(): boolean
 		pcall(function()
 			createdStatic:Destroy()
 		end)
+		local partialDynamic = dynamicLayer:FindFirstChild("XRayDynamicReticle")
+		if partialDynamic then
+			pcall(function()
+				partialDynamic:Destroy()
+			end)
+		end
 		return false
 	end
 
