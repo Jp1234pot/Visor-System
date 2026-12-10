@@ -395,6 +395,8 @@ VisorPresentationManager is the sole owner of the shared ScreenGui. It creates n
 
 SystemBootstrap starts the manager before mounting VisorShell and ReticleController. Presentation activation changes the manager's shared visibility, while the child controllers retain responsibility for their own content and state. During cleanup, child controllers are destroyed before the manager destroys the shared container.
 
+VisorTransitionController mounts its transition wash in the shared Effects layer. SystemBootstrap forwards mode changes to it through the single VisorShell.OnModeChanged subscription and forwards presentation-active state separately. The controller provides a short mode-accent transition and cancels it when presentation becomes inactive or the controller stops. It does not own the entry/exit flash: VisorActivation retains that separate responsibility and GUI.
+
 The first-person activation overlay is played when the camera enters first-person presentation. Remaining in first-person does not repeatedly trigger the entry animation. Leaving and subsequently re-entering first-person permits another activation.
 
 Camera suspension, missing characters, camera replacement, and Scriptable camera states must not be interpreted as ordinary first-person transitions.
@@ -444,7 +446,7 @@ Cursor guidance, target selection, scan execution, and camera control are separa
 
 Changing the active scan mode cancels the previous scan-target selection and clears its in-progress scan state and progress. The new mode then evaluates the discovered candidates using its own eligibility rules. The cursor may begin guiding toward a newly eligible candidate, but this does not resume the canceled scan or begin a new one.
 
-Mode-change notification has one owner: VisorShell publishes through OnModeChanged, and SystemBootstrap's single subscription dispatches the event to ScanInputController, ScanCoordinator, and ReticleController. These modules expose OnModeChanged handlers and do not subscribe independently. Each handler is isolated so a failure in one does not prevent the other mode-state updates.
+Mode-change notification has one owner: VisorShell publishes through OnModeChanged, and SystemBootstrap's single subscription dispatches the event to ScanInputController, ScanCoordinator, ReticleController, and VisorTransitionController. These modules expose OnModeChanged handlers and do not subscribe independently. Each handler is isolated so a failure in one does not prevent the other mode-state updates.
 
 The planned scan states remain separate from scan modes. A mode defines what kind of information is being investigated; a state defines the current stage of a deliberate scan. The scan flow is:
 
@@ -602,6 +604,7 @@ The following modules have passed individual static review:
 - VisorPresentationManager
 - VisorShell
 - VisorActivation
+- VisorTransitionController
 
 "SystemBootstrap.client.luau" has also passed individual static review.
 
