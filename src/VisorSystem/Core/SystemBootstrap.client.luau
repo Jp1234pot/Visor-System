@@ -16,6 +16,7 @@ export type Stage1Modules = {
 	VisorShell: any,
 	VisorActivation: any,
 	ReticleController: any,
+	CandidateDiscoveryService: any,
 }
 
 local SystemBootstrap = {}
@@ -119,6 +120,11 @@ local function loadOrderedModules(): Stage1Modules
 		error("SystemBootstrap failed to locate 'VisorSystem/HUD' folder", 2)
 	end
 
+	local targetingFolder = visorRoot:FindFirstChild("Targeting")
+	if not targetingFolder then
+		error("SystemBootstrap failed to locate 'VisorSystem/Targeting' folder", 2)
+	end
+
 	local visorConfig = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorConfig")
 	local visorTypes = resolveModule(sharedFolder, "VisorSystem/Shared", "VisorTypes")
 	local lifecycleManager = resolveModule(coreFolder, "VisorSystem/Core", "LifecycleManager")
@@ -130,6 +136,11 @@ local function loadOrderedModules(): Stage1Modules
 	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
 	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
+	local candidateDiscoveryService = resolveModule(
+		targetingFolder,
+		"VisorSystem/Targeting",
+		"CandidateDiscoveryService"
+	)
 
 	return {
 		VisorConfig = visorConfig,
@@ -143,6 +154,7 @@ local function loadOrderedModules(): Stage1Modules
 		VisorShell = visorShell,
 		VisorActivation = visorActivation,
 		ReticleController = reticleController,
+		CandidateDiscoveryService = candidateDiscoveryService,
 	}
 end
 
@@ -249,6 +261,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 
 	if modules then
 		pcall(function()
+			modules.CandidateDiscoveryService.Stop()
+		end)
+		pcall(function()
 			modules.CameraPresentationController.Stop()
 		end)
 		if not canContinuePreservingCleanup(token) then
@@ -322,6 +337,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 	end
 
 	if modules then
+		pcall(function()
+			modules.CandidateDiscoveryService.Stop()
+		end)
 		pcall(function()
 			modules.CameraPresentationController.Stop()
 		end)
@@ -410,6 +428,13 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 
 	local _ = modules.ScanIdentity
 	local _ = modules.SnapshotSerializer
+
+	if modules.CandidateDiscoveryService.Start() ~= true then
+		error("SystemBootstrap failed to start CandidateDiscoveryService", 2)
+	end
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after starting CandidateDiscoveryService", 2)
+	end
 
 	ensureInitialShellAndActivationHidden(modules)
 	if not isTokenValid(token, true) then
