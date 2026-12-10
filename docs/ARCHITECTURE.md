@@ -418,6 +418,8 @@ Cursor guidance, target selection, scan execution, and camera control are separa
 
 Changing the active scan mode cancels the previous scan-target selection and clears its in-progress scan state and progress. The new mode then evaluates the discovered candidates using its own eligibility rules. The cursor may begin guiding toward a newly eligible candidate, but this does not resume the canceled scan or begin a new one.
 
+Mode-change notification has one owner: VisorShell publishes through OnModeChanged, and SystemBootstrap's single subscription dispatches the event to ScanInputController, ScanCoordinator, and ReticleController. These modules expose OnModeChanged handlers and do not subscribe independently. Each handler is isolated so a failure in one does not prevent the other mode-state updates.
+
 The planned scan states remain separate from scan modes. A mode defines what kind of information is being investigated; a state defines the current stage of a deliberate scan. The scan flow is:
 
 Input
