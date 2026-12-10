@@ -9,12 +9,16 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
+local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
+local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
 local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
 local GuidanceMarkerRenderer = require(script.Parent:WaitForChild("GuidanceMarkerRenderer"))
 local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 
 type TargetSnapshot = Types.TargetSnapshot
+
+local SCOPE = VisorConfig.Lifecycle.VisorScope
 
 local function getActiveModeConfig(): Types.VisorConfig
 	local mode = VisorShell.GetMode()
@@ -24,12 +28,6 @@ local function getActiveModeConfig(): Types.VisorConfig
 		return VisorConfigs.Visors.Thermal
 	end
 	return VisorConfigs.Visors.Scan
-end
-
-local function getLockDisabledConfig(): Types.VisorConfig
-	local config = table.clone(getActiveModeConfig())
-	config.allowsLockOn = false
-	return config
 end
 
 local ReticleController = {}
@@ -99,7 +97,7 @@ local function buildGui(playerGui: PlayerGui)
 	container.BackgroundTransparency = 1
 	container.Parent = gui
 
-	local color = VisorConfigs.Visors.Combat.reticleColor
+	local color = getActiveModeConfig().reticleColor
 
 	local center = createFrame(
 		container,
@@ -219,17 +217,19 @@ local function renderSnapshot(snapshot: TargetSnapshot, visorConfig: Types.Visor
 	end
 
 	if stateLabel then
-		local stateText = if not lockOnAllowed then "LOCK DISABLED" else snapshot.state
-		if snapshot.state == "LOCKED" and not snapshot.onScreen then
-			stateText = "LOCKED / OFFSCREEN"
-		elseif snapshot.state == "TEMPORARILY_OCCLUDED" then
-			stateText = "SIGNAL OBSTRUCTED"
-		elseif snapshot.state == "ACQUIRING" then
-			stateText = string.format("ACQUIRING %d%%", math.floor(snapshot.acquisitionProgress * 100 + 0.5))
-		elseif snapshot.state == "LOST" then
-			stateText = "TARGET LOST"
-		elseif snapshot.state == "IDLE" and lockOnAllowed then
-			stateText = "SEARCHING"
+		local stateText = if lockOnAllowed then snapshot.state else "LOCK DISABLED"
+		if lockOnAllowed then
+			if snapshot.state == "LOCKED" and not snapshot.onScreen then
+				stateText = "LOCKED / OFFSCREEN"
+			elseif snapshot.state == "TEMPORARILY_OCCLUDED" then
+				stateText = "SIGNAL OBSTRUCTED"
+			elseif snapshot.state == "ACQUIRING" then
+				stateText = string.format("ACQUIRING %d%%", math.floor(snapshot.acquisitionProgress * 100 + 0.5))
+			elseif snapshot.state == "LOST" then
+				stateText = "TARGET LOST"
+			elseif snapshot.state == "IDLE" then
+				stateText = "SEARCHING"
+			end
 		end
 		stateLabel.Text = stateText
 	end
@@ -284,9 +284,8 @@ function ReticleController.Update(deltaTime: number): ()
 	end
 
 	local visorConfig = getActiveModeConfig()
-	local lockConfig = getLockDisabledConfig()
-	local snapshot = TargetLockController.Update(deltaTime, lockConfig)
-	renderSnapshot(snapshot, visorConfig, false)
+	local snapshot = TargetLockController.Update(deltaTime, visorConfig)
+	renderSnapshot(snapshot, visorConfig, visorConfig.allowsLockOn)
 
 	-- Guidance remains a read-only presentation of the shell's current mode.
 	local modeName = VisorShell.GetMode()
