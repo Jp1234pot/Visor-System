@@ -284,8 +284,7 @@ function ReticleController.Update(deltaTime: number): ()
 	end
 
 	local visorConfig = getActiveModeConfig()
-	local lockConfig = table.clone(visorConfig)
-	lockConfig.allowsLockOn = false
+	local lockConfig = getLockDisabledConfig()
 	local snapshot = TargetLockController.Update(deltaTime, lockConfig)
 	renderSnapshot(snapshot, visorConfig, false)
 
