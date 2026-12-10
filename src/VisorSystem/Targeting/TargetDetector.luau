@@ -5,16 +5,19 @@ local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
+local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local ScanIdentity = require(SharedFolder:WaitForChild("ScanIdentity"))
 local TargetPropertyCollector = require(
 	script.Parent:WaitForChild("TargetPropertyCollector")
 )
+local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
 local CandidateDiscoveryService = require(
 	script.Parent:WaitForChild("CandidateDiscoveryService")
 )
 
 type TargetCandidate = Types.TargetCandidate
+type ScanMode = VisorTypes.ScanMode
 
 local Constants = VisorConfigs.Constants
 
@@ -232,7 +235,7 @@ function TargetDetector.GetAllCandidates(camera: Camera?): { TargetCandidate }
 	return result
 end
 
-function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
+function TargetDetector.GetBestCandidate(camera: Camera?, mode: ScanMode?): TargetCandidate?
 	local activeCamera = camera or Workspace.CurrentCamera
 	if not activeCamera then
 		return nil
@@ -256,7 +259,7 @@ function TargetDetector.GetBestCandidate(camera: Camera?): TargetCandidate?
 					true
 				)
 
-				if candidate then
+				if candidate and (mode == nil or ModeEligibilityFilter.Evaluate(candidate, mode) == "ELIGIBLE") then
 					local isBetter = candidate.centerDelta < bestCenterDelta
 						or (
 							candidate.centerDelta == bestCenterDelta
@@ -278,7 +281,8 @@ end
 
 function TargetDetector.GetCandidateForModel(
 	model: Model?,
-	camera: Camera?
+	camera: Camera?,
+	mode: ScanMode?
 ): TargetCandidate?
 	if not model or not model:IsA("Model") then
 		return nil
@@ -297,13 +301,17 @@ function TargetDetector.GetCandidateForModel(
 		local resolvedModel, focusPart = resolveModel(taggedInstance)
 
 		if resolvedModel == model and focusPart then
-			return makeCandidate(
+			local candidate = makeCandidate(
 				model,
 				focusPart,
 				activeCamera,
 				activeCamera.CFrame.Position,
 				false
 			)
+			if candidate and (mode == nil or ModeEligibilityFilter.Evaluate(candidate, mode) == "ELIGIBLE") then
+				return candidate
+			end
+			return nil
 		end
 	end
 
