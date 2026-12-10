@@ -10,14 +10,14 @@ local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 
-export type ScanModeName = "BIO_SCAN" | "OBJECT_SCAN" | "ENV_SCAN"
+export type ScanModeName = "SCAN" | "X_RAY" | "THERMAL"
 
 local VISOR_SCOPE: VisorTypes.LifecycleScope = VisorConfig.Lifecycle.VisorScope
 
 local VALID_MODES: { [string]: ScanModeName } = {
-	BIO_SCAN = "BIO_SCAN",
-	OBJECT_SCAN = "OBJECT_SCAN",
-	ENV_SCAN = "ENV_SCAN",
+	SCAN = "SCAN",
+	X_RAY = "X_RAY",
+	THERMAL = "THERMAL",
 }
 
 local function resolveDefaultMode(): ScanModeName
@@ -28,7 +28,7 @@ local function resolveDefaultMode(): ScanModeName
 			return configured
 		end
 	end
-	return "BIO_SCAN"
+	return "SCAN"
 end
 
 local VisorShell = {}
