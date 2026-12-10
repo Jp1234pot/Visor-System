@@ -10,6 +10,7 @@ local SnapshotSerializer = require(SharedFolder:WaitForChild("SnapshotSerializer
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
 local TargetPropertyCollector = require(script.Parent:WaitForChild("TargetPropertyCollector"))
+local DataAvailabilityController = require(script.Parent:WaitForChild("DataAvailabilityController"))
 local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
 
 type TargetCandidate = Types.TargetCandidate
@@ -257,8 +258,34 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 			return makeSnapshot()
 		end
 
-		local okResult, completedResult = pcall(function()
+		local okBaseResult, baseResult = pcall(function()
 			return makeBaseScanResult(refreshed, latestProperties)
+		end)
+		if not okBaseResult then
+			ScanCoordinator.Cancel("SNAPSHOT_SERIALIZATION_FAILED")
+			return makeSnapshot()
+		end
+
+		-- Client Intelligence is optional enrichment. A failure here must not
+		-- discard an otherwise valid baseline SCAN result.
+		local okEnrichment, enrichment = pcall(function()
+			return DataAvailabilityController.Collect(refreshed, "SCAN")
+		end)
+		local clientIntelligence = if okEnrichment
+			then { status = "COLLECTED", data = enrichment.data }
+			else { status = "COLLECTION_FAILED" }
+
+		local okResult, completedResult = pcall(function()
+			return SnapshotSerializer.Serialize({
+				schemaVersion = 1,
+				recordType = "SCAN_RESULT",
+				observationScope = "CLIENT_VISIBLE",
+				mode = "SCAN",
+				targetKey = refreshed.targetKey,
+				displayName = refreshed.displayName,
+				baseObservations = baseResult.data,
+				clientIntelligence = clientIntelligence,
+			})
 		end)
 		if not okResult then
 			ScanCoordinator.Cancel("SNAPSHOT_SERIALIZATION_FAILED")
