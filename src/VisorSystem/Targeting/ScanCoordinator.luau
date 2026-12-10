@@ -13,7 +13,6 @@ type TargetCandidate = Types.TargetCandidate
 type ScanMode = VisorTypes.ScanMode
 type ScanState = "STANDBY" | "TARGET_ACQUIRED" | "ANALYZING" | "ARCHIVED"
 type ScanResult = VisorTypes.SnapshotRecord
-type ScanListener = (snapshot: ScanSnapshot) -> ()
 
 export type ScanSnapshot = {
 	state: ScanState,
@@ -25,6 +24,8 @@ export type ScanSnapshot = {
 	result: ScanResult?,
 	reason: string?,
 }
+
+type ScanListener = (snapshot: ScanSnapshot) -> ()
 
 local ScanCoordinator = {}
 
@@ -209,8 +210,8 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 end
 
 function ScanCoordinator.Cancel(reason: string?): ScanSnapshot
-	if state == "STANDBY" then
-		if reason ~= nil then
+	if state == "STANDBY" or state == "ARCHIVED" then
+		if state == "STANDBY" and reason ~= nil then
 			lastReason = reason
 		end
 		return makeSnapshot()
@@ -256,7 +257,8 @@ function ScanCoordinator.Stop(): ()
 	end
 
 	isStarted = false
-	ScanCoordinator.Cancel("STOPPED")
+	reset("STOPPED")
+	publish()
 
 	local unsubscribe = unsubscribeModeChanged
 	unsubscribeModeChanged = nil
