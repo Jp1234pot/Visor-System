@@ -195,8 +195,8 @@ TargetDetector| Resolves candidates and constructs current target observations
 TargetPropertyCollector| Collects currently accessible target properties
 TargetLockController| Maintains the legacy visual target-lock state
 CursorGuidanceController| Produces read-only candidate markers and offscreen guidance
-DataAvailabilityController| Converts mode-relevant observations into availability-labelled snapshot data
-ScanCoordinator| Coordinates explicit scan requests, analysis progress, cancellation, and the latest archived result
+ScanCoordinator| Owns the deliberate SCAN-visor request lifecycle and the latest base scan result
+DataAvailabilityController| Provides optional Client Intelligence enrichment with AVAILABLE / UNAVAILABLE / UNKNOWN field states
 
 SessionCodex remains planned work. The presence of these modules does not imply that every mode-specific analysis source, scan input, result interface, or Codex behavior is implemented.
 
@@ -375,7 +375,11 @@ Camera suspension, missing characters, camera replacement, and Scriptable camera
 
 9. Scanning Architecture
 
-The system provides exactly three scan modes. Their names are SCAN, X-RAY, and THERMAL. These are independent modes with distinct recognition, analysis, and presentation responsibilities. They are not submenus.
+The visor experience has exactly three modes: SCAN, X-RAY, and THERMAL. They are independent visor experiences with distinct recognition, visual interpretation, and presentation responsibilities. They are not submenus.
+
+The three information domains retained from the broader plan are biological investigation (BIO SCAN), object and structural investigation (OBJECT SCAN), and environmental investigation (ENV SCAN). These are investigation domains, not additional visor-mode identifiers. Their emphasis maps primarily to SCAN, X-RAY, and THERMAL respectively, while the modes may expose overlapping information where the available evidence supports it.
+
+Metroid Prime is a functional reference for how each visor behaves, not a requirement to reproduce its game-specific implementation. The visor's own visual and interaction behavior remains the foundation. Client Intelligence is an optional extension that adds structured, client-visible observations to that experience; it must not redefine a visor as a generic property-inspection screen.
 
 Mode| Purpose
 SCAN| Investigates players and other lifeforms, including movement, vitals, animations, and biological signatures. It also supports the broader information-gathering role of the Scan Visor: inspecting scannable objects, devices, and registered information rather than restricting scanning to living targets.
@@ -387,19 +391,19 @@ The mode cues are:
 - X-RAY: “What’s there, including what is concealed?”
 - THERMAL: “What’s around me, and what environmental conditions can be detected?”
 
-The original design keeps the three modes as complete experiences rather than simple display filters. Each mode is intended to have its own recognition, analysis, and presentation logic. Their capabilities describe planned behavior; they are not claims that all corresponding runtime modules are already implemented.
+Each visor remains a complete experience rather than a simple display filter. SCAN follows the deliberate information-acquisition pattern: a scan reticle identifies eligible targets, the player deliberately initiates and holds the scan action, feedback communicates analysis progress, and completed information can be retained in session records. X-RAY emphasizes selective visibility of concealed or occluded targets and features. THERMAL emphasizes temperature differences, heat signatures, and abnormal thermal regions. These capabilities describe intended behavior; they are not claims that every rendering or input feature is already implemented.
 
-Scan operating states remain separate from scan modes. The planned states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. A mode defines what kind of information is being investigated; a state defines the current stage of that scan.
+The states STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED belong to the deliberate SCAN workflow. They are not global states imposed on X-RAY or THERMAL. Those modes maintain their own visual-analysis behavior without being forced through a hold-to-scan lifecycle.
 
 Target discovery is independent of the active scan mode. The discovery layer identifies potential candidates; it does not decide whether a candidate can be investigated by SCAN, X-RAY, or THERMAL.
 
 Mode eligibility is evaluated separately. A candidate may remain discoverable while being ineligible for the current mode. The eligibility result must distinguish eligible, ineligible, and unknown when the available client-side information is insufficient to decide.
 
-The current ScanCoordinator accepts a deliberately supplied Model through BeginScan(). It resolves that model against the current candidate set and active mode before beginning. During analysis it validates the existing candidate's workspace membership, focus-part membership, range, and mode eligibility without repeating full candidate discovery or descendant searches. It refreshes target properties once when the scan completes. It does not select the nearest guidance marker or treat target locking as scan input. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. A mode change or loss of target availability cancels an in-progress scan. Leaving the active visor presentation also cancels an in-progress scan.
+The current ScanCoordinator accepts a deliberately supplied Model through BeginScan(), and only while SCAN is the active visor mode. It resolves that model against the current candidate set and SCAN eligibility before beginning. During analysis it validates the existing candidate's workspace membership, focus-part membership, range, and SCAN eligibility without repeating full candidate discovery or descendant searches. It refreshes the base SCAN observations once when the scan completes. It does not select the nearest guidance marker or treat legacy target locking as scan input. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. Leaving SCAN, losing the target, or leaving the active visor presentation cancels an in-progress scan.
 
-DataAvailabilityController records mode-relevant fields with one of three statuses: AVAILABLE, UNAVAILABLE, or UNKNOWN. Missing properties are not converted into false values. The result is serialized through SnapshotSerializer, so live Instance references are not retained in the archived data.
+The base scan result is separate from Client Intelligence. ScanCoordinator archives the SCAN workflow's baseline observations using SnapshotSerializer. DataAvailabilityController is an optional enrichment layer that can collect mode-relevant client observations and label each field AVAILABLE, UNAVAILABLE, or UNKNOWN. It is not a prerequisite for scan-state progression, and X-RAY or THERMAL analysis does not depend on ScanCoordinator. Missing properties are not converted into false values.
 
-The current collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. SCAN collects available humanoid, health, movement, and player/NPC observations. X-RAY collects assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. THERMAL currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and temperature measurement do not yet have dedicated data sources.
+The current Client Intelligence collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. Its biological domain can report available humanoid, health, movement, and player/NPC observations. Its object domain can report assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. Its environmental domain currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and actual temperature measurement do not yet have dedicated data sources. These observations supplement the visor experience and do not themselves implement the visor's visual effects.
 
 The X-RAY assembly fields and movement velocity are local observations, not server-confirmed facts. Roblox documents AssemblyMass and AssemblyLinearVelocity as not replicated properties. An anchored assembly may report infinite AssemblyMass; the snapshot represents that value as the string "INFINITE" rather than attempting to serialize a non-finite number. Anchored state and mass remain separate observations, and neither is treated as a pushability verdict.
 
@@ -436,10 +440,12 @@ Cursor Guidance            Deliberate Target Selection
   |                        Scan Coordinator
   |                             |
   |                             v
-  |                        Data Availability
+  |                       Base SCAN Result
+  |                             |
+  |                  Optional Client Intelligence
   |                             |
   |                             v
-  |                        Snapshot / Scan Result
+  |                    Enriched Scan Record
   |                             |
   |                    +--------+--------+
   |                    |                 |
@@ -461,7 +467,7 @@ Current runtime implementation of cursor guidance:
 
 The current guidance implementation includes capped on-screen brackets and off-screen edge arrows. Marker pools are reused rather than recreated on each update. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
 
-Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator now provides the explicit scan-request and in-progress cancellation lifecycle. A player-facing scan input, result interface, and SessionCodex-backed session history remain future work.
+Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator provides the deliberate scan-request lifecycle only for SCAN. A player-facing hold-to-scan input, scan-result interface, distinct X-RAY and THERMAL visual-analysis controllers, and SessionCodex-backed session history remain future work.
 
 Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
@@ -576,9 +582,9 @@ Scanning foundation
 
 The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
 
-This implementation adds DataAvailabilityController and ScanCoordinator. These modules provide a deliberate scan-request API and a mode-labelled, availability-aware snapshot pipeline. They do not yet provide a player-facing scan input, scan-result interface, SessionCodex, or complete environmental analysis.
+This implementation adds DataAvailabilityController and ScanCoordinator. ScanCoordinator provides a SCAN-only deliberate scan-request API and archives a baseline SCAN result. DataAvailabilityController is a separate optional Client Intelligence extension for availability-labelled observations across the three visor modes. Neither module supplies the original visor-specific rendering experience by itself.
 
-The current scan result is the latest archived result held by ScanCoordinator. SessionCodex and multi-record session history remain planned work.
+The implementation does not yet provide player-facing hold-to-scan input, scan-result presentation, the full X-RAY and THERMAL visual-analysis experiences, SessionCodex, or complete environmental analysis. The current base scan result is the latest archived result held by ScanCoordinator. SessionCodex and multi-record session history remain planned work.
 
 Remaining planned work
 
