@@ -1,11 +1,14 @@
 --!strict
 
+local Workspace = game:GetService("Workspace")
+
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
+local TargetPropertyCollector = require(script.Parent:WaitForChild("TargetPropertyCollector"))
 local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
 local DataAvailabilityController = require(script.Parent:WaitForChild("DataAvailabilityController"))
 
@@ -108,19 +111,27 @@ local function resolveCurrentCandidate(): TargetCandidate?
 		return nil
 	end
 
-	local ok, refreshed = pcall(function()
-		return TargetDetector.GetCandidateForModel(candidate.model, nil, mode)
+	local ok, usable = pcall(function()
+		local camera = Workspace.CurrentCamera
+		if not camera
+			or not candidate.model:IsDescendantOf(Workspace)
+			or not candidate.focusPart:IsDescendantOf(candidate.model) then
+			return false
+		end
+
+		local distance = (candidate.focusPart.Position - camera.CFrame.Position).Magnitude
+		return distance <= VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS
 	end)
 
-	if not ok or not refreshed then
+	if not ok or not usable then
 		return nil
 	end
 
-	if ModeEligibilityFilter.Evaluate(refreshed, mode) ~= "ELIGIBLE" then
+	if ModeEligibilityFilter.Evaluate(candidate, mode) ~= "ELIGIBLE" then
 		return nil
 	end
 
-	return refreshed
+	return candidate
 end
 
 function ScanCoordinator.Start(): boolean
@@ -200,7 +211,26 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 			return makeSnapshot()
 		end
 
-		result = DataAvailabilityController.Collect(refreshed, mode)
+		local okProperties, latestProperties = pcall(function()
+			return TargetPropertyCollector.Collect(refreshed.model, refreshed.focusPart)
+		end)
+		if not okProperties then
+			ScanCoordinator.Cancel("DATA_COLLECTION_FAILED")
+			return makeSnapshot()
+		end
+
+		local completedCandidate = table.clone(refreshed)
+		completedCandidate.properties = latestProperties
+
+		local okResult, completedResult = pcall(function()
+			return DataAvailabilityController.Collect(completedCandidate, mode)
+		end)
+		if not okResult then
+			ScanCoordinator.Cancel("DATA_COLLECTION_FAILED")
+			return makeSnapshot()
+		end
+
+		result = completedResult
 		state = "ARCHIVED"
 		elapsedSeconds = getScanDuration()
 		lastReason = nil
