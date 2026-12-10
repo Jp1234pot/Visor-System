@@ -6,6 +6,7 @@ local VisorSystemFolder = script.Parent.Parent
 local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorPresentationManager = require(script.Parent:WaitForChild("VisorPresentationManager"))
+local VisorActivation = require(script.Parent:WaitForChild("VisorActivation"))
 local LifecycleManager = require(script.Parent:WaitForChild("LifecycleManager"))
 
 export type VisorMode = "SCAN" | "X_RAY" | "THERMAL"
@@ -197,9 +198,16 @@ function VisorTransitionController.Start(): boolean
 end
 
 function VisorTransitionController.SetPresentationActive(active: boolean): ()
+	if isPresentationActive == active then
+		return
+	end
+
 	isPresentationActive = active
-	if not active then
+	if active then
+		VisorActivation.PlayEnter()
+	else
 		cancelTransition()
+		VisorActivation.PlayExit()
 	end
 end
 
