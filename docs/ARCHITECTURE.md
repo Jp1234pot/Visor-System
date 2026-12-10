@@ -68,6 +68,7 @@ StarterPlayer/
         │   ├── VisorPresentationManager.luau
         │   ├── VisorShell.luau
         │   ├── VisorActivation.luau
+        │   ├── VisorTransitionController.luau
         │   └── SystemBootstrap.client.luau
         │
         ├── HUD/
