@@ -7,7 +7,7 @@ local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local LifecycleManager = require(script.Parent:WaitForChild("LifecycleManager"))
 
-type LayerName = "HUD" | "StaticFrame" | "DynamicReticle" | "Effects" | "WorldOverlay"
+type LayerName = "Shell" | "HUD" | "StaticFrame" | "DynamicReticle" | "Effects" | "WorldOverlay"
 
 local VisorPresentationManager = {}
 
@@ -15,11 +15,12 @@ local DISPLAY_ORDER = 30
 local SCOPE = VisorConfig.Lifecycle.VisorScope
 
 local LAYER_ORDER: { [LayerName]: number } = {
-	HUD = 1,
-	StaticFrame = 2,
-	DynamicReticle = 3,
-	Effects = 4,
-	WorldOverlay = 5,
+	Shell = 1,
+	HUD = 2,
+	StaticFrame = 3,
+	DynamicReticle = 4,
+	Effects = 5,
+	WorldOverlay = 6,
 }
 
 local screenGui: ScreenGui? = nil
