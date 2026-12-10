@@ -164,8 +164,11 @@ function ScanCoordinator.BeginScan(model: Model): boolean
 	end
 
 	local mode = VisorShell.GetMode()
-	local candidate = TargetDetector.GetCandidateForModel(model, nil, mode)
-	if not candidate or ModeEligibilityFilter.Evaluate(candidate, mode) ~= "ELIGIBLE" then
+	local okCandidate, candidate = pcall(function()
+		return TargetDetector.GetCandidateForModel(model, nil, mode)
+	end)
+	if not okCandidate or not candidate
+		or ModeEligibilityFilter.Evaluate(candidate, mode) ~= "ELIGIBLE" then
 		return false
 	end
 
