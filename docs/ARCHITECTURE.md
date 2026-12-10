@@ -439,7 +439,19 @@ Visual Attention Only
 
 This represents the intended architecture, not a claim that all scan modules are currently implemented.
 
-Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
+Current runtime implementation of cursor guidance:
+
+- `TargetDetector.GetAllCandidates()` returns the currently discovered, on-screen candidates without selecting or locking one.
+- `ModeEligibilityFilter` evaluates explicit boolean attributes: `Scannable` for SCAN, `XRayEligible` for X-RAY, and `HasHeatSignature` for THERMAL. A missing or non-boolean attribute produces `UNKNOWN`, not an assumed positive match.
+- `CursorGuidanceController` chooses the eligible candidate nearest the screen-center guidance anchor, using projected screen-space distance first and world distance as a tie-breaker.
+- `ReticleController` smoothly moves a separate guidance indicator toward that candidate's projected position. If no eligible candidate is available, the guidance indicator is hidden.
+- The guidance path does not write to `CurrentCamera.CFrame`, select a scan session, or start analysis.
+
+The current guidance implementation only considers candidates projected on-screen. Off-screen directional guidance is not implemented. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
+
+Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. A dedicated ScanCoordinator and explicit scan-target/session lifecycle are still future work; therefore cancellation of an active scan session is not yet a runtime behavior because scan execution has not been implemented.
+
+Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
 10. Identity and Information Integrity
 
