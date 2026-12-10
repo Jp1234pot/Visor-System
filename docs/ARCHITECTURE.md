@@ -459,7 +459,7 @@ Current runtime implementation of cursor guidance:
 
 The current guidance implementation includes capped on-screen brackets and off-screen edge arrows. Marker pools are reused rather than recreated on each update. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
 
-Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. A dedicated ScanCoordinator and explicit scan-target/session lifecycle are still future work; therefore cancellation of an active scan session is not yet a runtime behavior because scan execution has not been implemented.
+Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator now provides the explicit scan-request and in-progress cancellation lifecycle. A player-facing scan input, result interface, and SessionCodex-backed session history remain future work.
 
 Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
