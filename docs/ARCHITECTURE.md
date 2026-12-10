@@ -395,7 +395,7 @@ VisorPresentationManager is the sole owner of the shared ScreenGui. It creates n
 
 SystemBootstrap starts the manager before mounting VisorShell and ReticleController. Presentation activation changes the manager's shared visibility, while the child controllers retain responsibility for their own content and state. During cleanup, child controllers are destroyed before the manager destroys the shared container.
 
-VisorTransitionController mounts its transition wash in the shared Effects layer. SystemBootstrap forwards mode changes to it through the single VisorShell.OnModeChanged subscription and forwards presentation-active state separately. The controller provides a short mode-accent transition and cancels it when presentation becomes inactive or the controller stops. It does not own the entry/exit flash: VisorActivation retains that separate responsibility and GUI.
+VisorTransitionController mounts its mode-transition wash in the shared Effects layer. SystemBootstrap forwards mode changes to it through the single VisorShell.OnModeChanged subscription and forwards presentation-active state separately. The controller coordinates visor entry and exit by invoking VisorActivation, which retains ownership of its separate activation GUI and flash. Mode changes receive a short mode-accent transition; an in-flight mode transition is cancelled when presentation becomes inactive or the controller stops. The controller does not take ownership of the camera or mode-specific visual layouts.
 
 The first-person activation overlay is played when the camera enters first-person presentation. Remaining in first-person does not repeatedly trigger the entry animation. Leaving and subsequently re-entering first-person permits another activation.
 
