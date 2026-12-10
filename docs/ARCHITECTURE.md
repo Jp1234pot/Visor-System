@@ -69,6 +69,10 @@ StarterPlayer/
             ├── VisorShell.luau
             ├── VisorActivation.luau
             └── SystemBootstrap.client.luau
+        │
+        └── HUD/
+            ├── ReticleController.luau
+            └── GuidanceMarkerRenderer.luau
 
 The repository's "src/" directory may organize source files differently. The deployment hierarchy above describes the intended runtime placement, not necessarily the repository's directory structure.
 
@@ -225,6 +229,7 @@ CameraModeDetector ────────┤
                            │
 CameraPresentationController
                            │
+VisorPresentationManager ───┤
 VisorShell ────────────────┤
 VisorActivation ───────────┤
                            │
@@ -288,12 +293,13 @@ The intended sequence is:
 2. Invalidate the previous generation token.
 3. Stop the current presentation runtime.
 4. Reset the activation presentation.
-5. Hide and destroy the existing visor shell.
-6. Perform preserving lifecycle cleanup.
-7. Reconstruct the runtime.
-8. Rebind presentation notifications.
-9. Restore the current camera presentation state.
-10. Commit the new runtime state.
+5. Destroy ReticleController and the VisorShell frame.
+6. Destroy VisorPresentationManager and its shared presentation container.
+7. Perform preserving lifecycle cleanup.
+8. Reconstruct the shared presentation container and child controllers.
+9. Rebind presentation notifications.
+10. Restore the current camera presentation state.
+11. Commit the new runtime state.
 
 Restart must preserve:
 
@@ -315,8 +321,9 @@ The intended sequence includes:
 2. Stop presentation notifications.
 3. Stop camera presentation.
 4. Reset and destroy VisorActivation.
-5. Hide and destroy VisorShell.
-6. Perform final lifecycle cleanup without preservation.
+5. Destroy ReticleController and the VisorShell frame.
+6. Destroy VisorPresentationManager and its shared presentation container.
+7. Perform final lifecycle cleanup without preservation.
 
 Shutdown must not be followed by stale preserving cleanup from an invalidated initialization or restart operation.
 
