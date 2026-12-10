@@ -16,6 +16,7 @@ export type Stage1Modules = {
 	CameraPresentationController: any,
 	VisorShell: any,
 	VisorActivation: any,
+	VisorPresentationManager: any,
 	ReticleController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
@@ -141,6 +142,7 @@ local function loadOrderedModules(): Stage1Modules
 	local snapshotSerializer = resolveModule(sharedFolder, "VisorSystem/Shared", "SnapshotSerializer")
 	local visorShell = resolveModule(coreFolder, "VisorSystem/Core", "VisorShell")
 	local visorActivation = resolveModule(coreFolder, "VisorSystem/Core", "VisorActivation")
+	local visorPresentationManager = resolveModule(coreFolder, "VisorSystem/Core", "VisorPresentationManager")
 	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
 	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
@@ -171,6 +173,7 @@ local function loadOrderedModules(): Stage1Modules
 		CameraPresentationController = cameraPresentationController,
 		VisorShell = visorShell,
 		VisorActivation = visorActivation,
+		VisorPresentationManager = visorPresentationManager,
 		ReticleController = reticleController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
@@ -240,6 +243,7 @@ local function applyPresentationState(
 
 	if active then
 		modules.VisorShell.SetFrameVisible(true)
+		modules.VisorPresentationManager.SetVisible(true)
 		modules.ReticleController.SetVisible(true)
 		modules.ScanInputController.SetEnabled(true)
 		modules.VisorActivation.PlayEnter()
@@ -248,6 +252,7 @@ local function applyPresentationState(
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.VisorActivation.PlayExit()
 		modules.ReticleController.SetVisible(false)
+		modules.VisorPresentationManager.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
 	end
 end
@@ -260,6 +265,11 @@ local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 	end
 	modules.VisorShell.SetFrameVisible(false)
 	modules.VisorActivation.Reset()
+
+	if modules.VisorPresentationManager.Start() ~= true then
+		error("SystemBootstrap failed to start VisorPresentationManager", 2)
+	end
+	modules.VisorPresentationManager.SetVisible(false)
 
 	if modules.ReticleController.Start() ~= true then
 		error("SystemBootstrap failed to start ReticleController", 2)
@@ -393,6 +403,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		pcall(function()
 			modules.ReticleController.Destroy()
 		end)
+		pcall(function()
+			modules.VisorPresentationManager.Destroy()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -478,6 +491,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		pcall(function()
 			modules.ReticleController.Destroy()
 		end)
+		pcall(function()
+			modules.VisorPresentationManager.Destroy()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -529,6 +545,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 		end)
 		pcall(function()
 			modules.ReticleController.Destroy()
+		end)
+		pcall(function()
+			modules.VisorPresentationManager.Destroy()
 		end)
 		pcall(function()
 			modules.VisorShell.Destroy()
