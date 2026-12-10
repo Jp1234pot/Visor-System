@@ -68,6 +68,9 @@ local function fieldFromValue(value: unknown): AvailableField
 	if value == nil then
 		return { status = "UNAVAILABLE" }
 	end
+	if type(value) == "number" and (value ~= value or math.abs(value) == math.huge) then
+		return { status = "UNKNOWN" }
+	end
 
 	local normalized = normalizeValue(value)
 	if normalized == nil then
