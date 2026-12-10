@@ -11,6 +11,7 @@ local CoreFolder = VisorSystemFolder:WaitForChild("Core")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local CandidateDiscoveryService = require(TargetingFolder:WaitForChild("CandidateDiscoveryService"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
+local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 
 local ThermalHeatController = {}
 
@@ -97,7 +98,8 @@ local function updateHighlights(): ()
 	end
 
 	for model in pairs(desired) do
-		if not highlights[model] or highlights[model].Parent ~= model then
+		local existing = highlights[model]
+		if not existing or existing.Parent ~= model then
 			destroyHighlight(model)
 			createHighlight(model)
 		end
@@ -116,6 +118,7 @@ end
 
 function ThermalHeatController.Start(): boolean
 	isStarted = true
+	isThermalMode = VisorShell.GetMode() == "THERMAL"
 	updateHighlights()
 	return true
 end
