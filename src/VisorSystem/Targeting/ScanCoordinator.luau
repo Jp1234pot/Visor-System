@@ -6,11 +6,11 @@ local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
+local SnapshotSerializer = require(SharedFolder:WaitForChild("SnapshotSerializer"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
 local TargetPropertyCollector = require(script.Parent:WaitForChild("TargetPropertyCollector"))
 local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
-local DataAvailabilityController = require(script.Parent:WaitForChild("DataAvailabilityController"))
 
 type TargetCandidate = Types.TargetCandidate
 type ScanMode = VisorTypes.ScanMode
@@ -106,8 +106,7 @@ end
 
 local function resolveCurrentCandidate(): TargetCandidate?
 	local candidate = activeCandidate
-	local mode = activeMode
-	if not candidate or not mode then
+	if not candidate or activeMode ~= "SCAN" then
 		return nil
 	end
 
@@ -127,11 +126,44 @@ local function resolveCurrentCandidate(): TargetCandidate?
 		return nil
 	end
 
-	if ModeEligibilityFilter.Evaluate(candidate, mode) ~= "ELIGIBLE" then
+	if ModeEligibilityFilter.Evaluate(candidate, "SCAN") ~= "ELIGIBLE" then
 		return nil
 	end
 
 	return candidate
+end
+
+local function makeBaseScanResult(
+	candidate: TargetCandidate,
+	properties: TargetCandidate["properties"]
+): ScanResult
+	local velocity = properties.velocity
+	local velocityValue = if typeof(velocity) == "Vector3"
+		then {
+			x = velocity.X,
+			y = velocity.Y,
+			z = velocity.Z,
+		}
+		else nil
+
+	return SnapshotSerializer.Serialize({
+		schemaVersion = 1,
+		recordType = "SCAN_RESULT",
+		observationScope = "CLIENT_VISIBLE",
+		mode = "SCAN",
+		targetKey = candidate.targetKey,
+		displayName = candidate.displayName,
+		observations = {
+			hasHumanoid = properties.hasHumanoid,
+			health = properties.health,
+			maxHealth = properties.maxHealth,
+			isAlive = properties.isAlive,
+			isMoving = properties.isMoving,
+			velocity = velocityValue,
+			isPlayer = properties.isPlayer,
+			isNPC = properties.isNPC,
+		},
+	})
 end
 
 function ScanCoordinator.Start(): boolean
@@ -141,7 +173,7 @@ function ScanCoordinator.Start(): boolean
 
 	isStarted = true
 	local unsubscribe = VisorShell.OnModeChanged(function(newMode: ScanMode)
-		if activeMode ~= nil and newMode ~= activeMode
+		if newMode ~= "SCAN"
 			and (state == "TARGET_ACQUIRED" or state == "ANALYZING") then
 			ScanCoordinator.Cancel("MODE_CHANGED")
 		end
@@ -159,20 +191,23 @@ function ScanCoordinator.BeginScan(model: Model): boolean
 		return false
 	end
 
+	if VisorShell.GetMode() ~= "SCAN" then
+		return false
+	end
+
 	if state ~= "STANDBY" and state ~= "ARCHIVED" then
 		return false
 	end
 
-	local mode = VisorShell.GetMode()
 	local okCandidate, candidate = pcall(function()
-		return TargetDetector.GetCandidateForModel(model, nil, mode)
+		return TargetDetector.GetCandidateForModel(model, nil, "SCAN")
 	end)
 	if not okCandidate or not candidate
-		or ModeEligibilityFilter.Evaluate(candidate, mode) ~= "ELIGIBLE" then
+		or ModeEligibilityFilter.Evaluate(candidate, "SCAN") ~= "ELIGIBLE" then
 		return false
 	end
 
-	activeMode = mode
+	activeMode = "SCAN"
 	activeCandidate = candidate
 	elapsedSeconds = 0
 	result = nil
@@ -197,6 +232,11 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 		return makeSnapshot()
 	end
 
+	if VisorShell.GetMode() ~= "SCAN" then
+		ScanCoordinator.Cancel("MODE_CHANGED")
+		return makeSnapshot()
+	end
+
 	local refreshed = resolveCurrentCandidate()
 	if not refreshed then
 		ScanCoordinator.Cancel("TARGET_UNAVAILABLE")
@@ -208,12 +248,6 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 	elapsedSeconds += dt
 
 	if elapsedSeconds >= getScanDuration() then
-		local mode = activeMode
-		if mode == nil then
-			ScanCoordinator.Cancel("MODE_UNAVAILABLE")
-			return makeSnapshot()
-		end
-
 		local okProperties, latestProperties = pcall(function()
 			return TargetPropertyCollector.Collect(refreshed.model, refreshed.focusPart)
 		end)
@@ -222,14 +256,11 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 			return makeSnapshot()
 		end
 
-		local completedCandidate = table.clone(refreshed)
-		completedCandidate.properties = latestProperties
-
 		local okResult, completedResult = pcall(function()
-			return DataAvailabilityController.Collect(completedCandidate, mode)
+			return makeBaseScanResult(refreshed, latestProperties)
 		end)
 		if not okResult then
-			ScanCoordinator.Cancel("DATA_COLLECTION_FAILED")
+			ScanCoordinator.Cancel("SNAPSHOT_SERIALIZATION_FAILED")
 			return makeSnapshot()
 		end
 
