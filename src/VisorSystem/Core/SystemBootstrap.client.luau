@@ -18,6 +18,7 @@ export type Stage1Modules = {
 	VisorActivation: any,
 	ReticleController: any,
 	CandidateDiscoveryService: any,
+	ScanCoordinator: any,
 }
 
 local SystemBootstrap = {}
@@ -147,6 +148,11 @@ local function loadOrderedModules(): Stage1Modules
 		"VisorSystem/Targeting",
 		"CandidateDiscoveryService"
 	)
+	local scanCoordinator = resolveModule(
+		targetingFolder,
+		"VisorSystem/Targeting",
+		"ScanCoordinator"
+	)
 
 	return {
 		VisorConfig = visorConfig,
@@ -161,6 +167,7 @@ local function loadOrderedModules(): Stage1Modules
 		VisorActivation = visorActivation,
 		ReticleController = reticleController,
 		CandidateDiscoveryService = candidateDiscoveryService,
+		ScanCoordinator = scanCoordinator,
 	}
 end
 
@@ -229,6 +236,7 @@ local function applyPresentationState(
 		modules.ReticleController.SetVisible(true)
 		modules.VisorActivation.PlayEnter()
 	else
+		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.VisorActivation.PlayExit()
 		modules.ReticleController.SetVisible(false)
 		modules.VisorShell.SetFrameVisible(false)
@@ -291,6 +299,7 @@ local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: num
 
 		local updateDeltaTime = runtimeUpdateAccumulator
 		runtimeUpdateAccumulator %= UPDATE_INTERVAL_SECONDS
+		modules.ScanCoordinator.Update(updateDeltaTime)
 		modules.ReticleController.Update(updateDeltaTime)
 	end)
 	modules.LifecycleManager.TrackConnection(runtimeUpdateConnection, modules.VisorConfig.Lifecycle.BootstrapScope)
@@ -320,6 +329,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 	end
 
 	if modules then
+		pcall(function()
+			modules.ScanCoordinator.Stop()
+		end)
 		pcall(function()
 			modules.CandidateDiscoveryService.Stop()
 		end)
@@ -400,6 +412,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 
 	if modules then
 		pcall(function()
+			modules.ScanCoordinator.Stop()
+		end)
+		pcall(function()
 			modules.CandidateDiscoveryService.Stop()
 		end)
 		pcall(function()
@@ -455,6 +470,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 
 	if modules then
 		pcall(function()
+			modules.ScanCoordinator.Stop()
+		end)
+		pcall(function()
 			modules.CandidateDiscoveryService.Stop()
 		end)
 		pcall(function()
@@ -506,6 +524,13 @@ local function bringUpRuntime(modules: Stage1Modules, token: number): ()
 	ensureInitialShellAndActivationHidden(modules)
 	if not isTokenValid(token, true) then
 		error("SystemBootstrap aborted runtime bring-up after shell/activation setup", 2)
+	end
+
+	if modules.ScanCoordinator.Start() ~= true then
+		error("SystemBootstrap failed to start ScanCoordinator", 2)
+	end
+	if not isTokenValid(token, true) then
+		error("SystemBootstrap aborted runtime bring-up after starting ScanCoordinator", 2)
 	end
 
 	modules.CameraModeDetector.Start()
