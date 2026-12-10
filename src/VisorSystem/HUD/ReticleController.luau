@@ -9,7 +9,6 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
-local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
 local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
 local GuidanceMarkerRenderer = require(script.Parent:WaitForChild("GuidanceMarkerRenderer"))
@@ -17,9 +16,21 @@ local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 
 type TargetSnapshot = Types.TargetSnapshot
 
-local SCOPE = VisorConfig.Lifecycle.VisorScope
-local LOCK_DISABLED_CONFIG = table.clone(VisorConfigs.Visors.Combat)
-LOCK_DISABLED_CONFIG.allowsLockOn = false
+local function getActiveModeConfig(): Types.VisorConfig
+	local mode = VisorShell.GetMode()
+	if mode == "X_RAY" then
+		return VisorConfigs.Visors.XRay
+	elseif mode == "THERMAL" then
+		return VisorConfigs.Visors.Thermal
+	end
+	return VisorConfigs.Visors.Scan
+end
+
+local function getLockDisabledConfig(): Types.VisorConfig
+	local config = table.clone(getActiveModeConfig())
+	config.allowsLockOn = false
+	return config
+end
 
 local ReticleController = {}
 
@@ -195,7 +206,7 @@ local function setTextColor(color: Color3)
 	end
 end
 
-local function renderSnapshot(snapshot: TargetSnapshot, lockOnAllowed: boolean)
+local function renderSnapshot(snapshot: TargetSnapshot, visorConfig: Types.VisorConfig, lockOnAllowed: boolean)
 	local target = snapshot.targetModel
 	local hasTarget = target ~= nil and snapshot.state ~= "IDLE" and snapshot.state ~= "LOST"
 
@@ -229,9 +240,9 @@ local function renderSnapshot(snapshot: TargetSnapshot, lockOnAllowed: boolean)
 			else ""
 	end
 
-	local color = VisorConfigs.Visors.Combat.reticleColor
+	local color = visorConfig.reticleColor
 	if snapshot.state == "LOCKED" and lockOnAllowed then
-		color = VisorConfigs.Visors.Combat.bracketColor
+		color = visorConfig.bracketColor
 	elseif lockOnAllowed and (snapshot.state == "TEMPORARILY_OCCLUDED" or snapshot.state == "LOST") then
 		color = Color3.fromRGB(255, 105, 90)
 	end
@@ -272,8 +283,11 @@ function ReticleController.Update(deltaTime: number): ()
 		return
 	end
 
-	local snapshot = TargetLockController.Update(deltaTime, LOCK_DISABLED_CONFIG)
-	renderSnapshot(snapshot, false)
+	local visorConfig = getActiveModeConfig()
+	local lockConfig = table.clone(visorConfig)
+	lockConfig.allowsLockOn = false
+	local snapshot = TargetLockController.Update(deltaTime, lockConfig)
+	renderSnapshot(snapshot, visorConfig, false)
 
 	-- Guidance remains a read-only presentation of the shell's current mode.
 	local modeName = VisorShell.GetMode()
