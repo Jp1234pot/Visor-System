@@ -391,11 +391,11 @@ Target discovery is independent of the active scan mode. The discovery layer ide
 
 Mode eligibility is evaluated separately. A candidate may remain discoverable while being ineligible for the current mode. The eligibility result must distinguish eligible, ineligible, and unknown when the available client-side information is insufficient to decide.
 
-The scan cursor provides continuous visual guidance toward the nearest eligible candidate. "Nearest" is evaluated relative to the cursor's guidance anchor in screen space, with the candidate's projected position used as the visual destination. The indicator moves toward that destination; it does not rotate, steer, or otherwise modify the camera. It does not automatically select a scan session or begin analysis. If no eligible candidate is available, the indicator returns to its neutral presentation.
+The scan guidance layer displays dim corner brackets on a capped set of visible eligible candidates simultaneously. The nearest visible eligible candidate, measured from the screen center with world distance as a tie-breaker, receives expanded and brighter brackets. Nearby eligible candidates outside the viewport may receive edge arrows that point toward their projected direction. These markers communicate possible scan targets only; they do not select a target, begin analysis, or modify the camera. Unknown eligibility is never displayed as eligible.
 
 Cursor guidance, target selection, scan execution, and camera control are separate responsibilities:
 
-- Cursor guidance visually points toward an eligible candidate.
+- Cursor guidance displays multiple eligible candidates and emphasizes the nearest visible candidate; edge arrows may indicate nearby eligible candidates outside the viewport.
 - Scan-target selection is the candidate deliberately selected for a scan.
 - Scan execution begins only after the player's explicit scan input.
 - Camera follow is disabled by default. If a future camera-follow feature is explicitly enabled, it must be owned by a separate camera-presentation contract and must not be an implicit side effect of cursor guidance.
@@ -441,17 +441,17 @@ This represents the intended architecture, not a claim that all scan modules are
 
 Current runtime implementation of cursor guidance:
 
-- `TargetDetector.GetAllCandidates()` returns the currently discovered, on-screen candidates without selecting or locking one.
+- `TargetDetector.GetAllCandidates()` returns discovered candidates within the configured acquisition distance, including candidates outside the viewport, without selecting or locking one.
 - `ModeEligibilityFilter` evaluates explicit boolean attributes: `Scannable` for SCAN, `XRayEligible` for X-RAY, and `HasHeatSignature` for THERMAL. A missing or non-boolean attribute produces `UNKNOWN`, not an assumed positive match.
-- `CursorGuidanceController` chooses the eligible candidate nearest the screen-center guidance anchor, using projected screen-space distance first and world distance as a tie-breaker.
-- `ReticleController` smoothly moves a separate guidance indicator toward that candidate's projected position. If no eligible candidate is available, the guidance indicator is hidden.
+- `CursorGuidanceController` sorts visible and off-screen eligible candidates by screen-center distance, with world distance as a tie-breaker. It returns at most 12 visible markers and 4 off-screen edge arrows.
+- `GuidanceMarkerRenderer` reuses a fixed pool of marker and arrow UI instances. Visible candidates receive dim brackets; the nearest visible candidate receives expanded, brighter brackets. Edge arrows are limited to the nearest off-screen candidates within the detector's configured range.
 - The guidance path does not write to `CurrentCamera.CFrame`, select a scan session, or start analysis.
 
-The current guidance implementation only considers candidates projected on-screen. Off-screen directional guidance is not implemented. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
+The current guidance implementation includes capped on-screen brackets and off-screen edge arrows. Marker pools are reused rather than recreated on each update. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
 
 Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. A dedicated ScanCoordinator and explicit scan-target/session lifecycle are still future work; therefore cancellation of an active scan session is not yet a runtime behavior because scan execution has not been implemented.
 
-Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
+Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
 10. Identity and Information Integrity
 
