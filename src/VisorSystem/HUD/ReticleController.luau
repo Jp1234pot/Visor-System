@@ -12,6 +12,8 @@ local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
+local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
+local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 
 type TargetSnapshot = Types.TargetSnapshot
 
@@ -25,6 +27,9 @@ local reticle: Frame? = nil
 local targetLabel: TextLabel? = nil
 local stateLabel: TextLabel? = nil
 local distanceLabel: TextLabel? = nil
+local guidanceIndicator: Frame? = nil
+local guidancePosition = Vector2.new(0, 0)
+local guidanceInitialized = false
 
 local isRunning = false
 local isVisible = false
@@ -109,6 +114,23 @@ local function buildGui(playerGui: PlayerGui)
 	createFrame(center, "Right", UDim2.fromOffset(length, thickness), UDim2.new(1, -length, 0.5, -1), color)
 	createFrame(center, "Center", UDim2.fromOffset(3, 3), UDim2.new(0.5, -1.5, 0.5, -1.5), color)
 
+	local guidance = createFrame(
+		container,
+		"EligibleTargetGuidance",
+		UDim2.fromOffset(18, 18),
+		UDim2.new(0.5, -9, 0.5, -9),
+		Color3.fromRGB(130, 250, 220)
+	)
+	guidance.BackgroundTransparency = 1
+	guidance.Visible = false
+	local guidanceStroke = Instance.new("UIStroke")
+	guidanceStroke.Color = Color3.fromRGB(130, 250, 220)
+	guidanceStroke.Thickness = 1.5
+	guidanceStroke.Parent = guidance
+	local guidanceCorner = Instance.new("UICorner")
+	guidanceCorner.CornerRadius = UDim.new(1, 0)
+	guidanceCorner.Parent = guidance
+
 	local target = createText(
 		container,
 		"TargetName",
@@ -140,6 +162,9 @@ local function buildGui(playerGui: PlayerGui)
 
 	screenGui = gui
 	reticle = center
+	guidanceIndicator = guidance
+	guidancePosition = Vector2.new(0, 0)
+	guidanceInitialized = false
 	targetLabel = target
 	stateLabel = state
 	distanceLabel = distance
@@ -283,8 +308,37 @@ function ReticleController.Start(): boolean
 					deltaTime,
 					ACTIVE_CONFIG
 				)
-
 				renderSnapshot(snapshot)
+
+				-- Visual-only guidance: no camera writes, scan selection, or scan start.
+				local modeName = VisorShell.GetMode()
+				local guidanceMode = if modeName == "X_RAY"
+					then "X_RAY"
+					elseif modeName == "THERMAL"
+					then "THERMAL"
+					else "SCAN"
+				local guidance = CursorGuidanceController.GetGuidance(guidanceMode)
+				local indicator = guidanceIndicator
+				if indicator then
+					if guidance.targetPosition then
+						local targetPosition = guidance.targetPosition
+						if not guidanceInitialized then
+							guidancePosition = targetPosition
+							guidanceInitialized = true
+						else
+							local alpha = 1 - math.exp(-10 * math.max(deltaTime, 0))
+							guidancePosition = guidancePosition:Lerp(targetPosition, alpha)
+						end
+						indicator.Position = UDim2.fromOffset(
+							guidancePosition.X - indicator.AbsoluteSize.X * 0.5,
+							guidancePosition.Y - indicator.AbsoluteSize.Y * 0.5
+						)
+						indicator.Visible = true
+					else
+						guidanceInitialized = false
+						indicator.Visible = false
+					end
+				end
 			end
 		end
 
@@ -316,6 +370,8 @@ function ReticleController.Destroy()
 	targetLabel = nil
 	stateLabel = nil
 	distanceLabel = nil
+	guidanceIndicator = nil
+	guidanceInitialized = false
 	if gui then
 		gui:Destroy()
 	end
