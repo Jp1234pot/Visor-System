@@ -403,14 +403,17 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		pcall(function()
 			modules.ReticleController.Destroy()
 		end)
-		pcall(function()
-			modules.VisorPresentationManager.Destroy()
-		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
 		pcall(function()
 			modules.VisorShell.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+		pcall(function()
+			modules.VisorPresentationManager.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -491,14 +494,17 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		pcall(function()
 			modules.ReticleController.Destroy()
 		end)
-		pcall(function()
-			modules.VisorPresentationManager.Destroy()
-		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
 		pcall(function()
 			modules.VisorShell.Destroy()
+		end)
+		if not canContinuePreservingCleanup(token) then
+			return
+		end
+		pcall(function()
+			modules.VisorPresentationManager.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -547,10 +553,10 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 			modules.ReticleController.Destroy()
 		end)
 		pcall(function()
-			modules.VisorPresentationManager.Destroy()
+			modules.VisorShell.Destroy()
 		end)
 		pcall(function()
-			modules.VisorShell.Destroy()
+			modules.VisorPresentationManager.Destroy()
 		end)
 		pcall(function()
 			modules.LifecycleManager.CleanupAll(false)
