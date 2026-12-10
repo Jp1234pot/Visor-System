@@ -221,7 +221,7 @@ function TargetDetector.GetAllCandidates(camera: Camera?): { TargetCandidate }
 				focusPart,
 				activeCamera,
 				origin,
-				true
+				false
 			)
 			if candidate then
 				table.insert(result, candidate)
