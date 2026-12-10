@@ -77,7 +77,8 @@ local function releaseHeldInput(reason: string): ()
 	end
 
 	isInputHeld = false
-	if ScanCoordinator.GetSnapshot().state ~= "ARCHIVED" then
+	local snapshot = ScanCoordinator.GetSnapshot()
+	if snapshot.state == "TARGET_ACQUIRED" or snapshot.state == "ANALYZING" then
 		ScanCoordinator.Cancel(reason)
 	end
 end
@@ -155,6 +156,9 @@ function ScanInputController.Start(): boolean
 	local unsubscribe = VisorShell.OnModeChanged(function(newMode: ScanMode)
 		if newMode ~= "SCAN" then
 			releaseHeldInput("MODE_CHANGED")
+			unbindAction()
+		elseif isEnabled then
+			bindAction()
 		end
 	end)
 
@@ -172,7 +176,9 @@ function ScanInputController.SetEnabled(enabled: boolean): ()
 
 	isEnabled = enabled
 	if enabled then
-		bindAction()
+		if VisorShell.GetMode() == "SCAN" then
+			bindAction()
+		end
 	else
 		releaseHeldInput("VISOR_INACTIVE")
 		unbindAction()
