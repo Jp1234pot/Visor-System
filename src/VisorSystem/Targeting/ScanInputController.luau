@@ -23,7 +23,6 @@ local isStarted = false
 local isEnabled = false
 local isBound = false
 local isInputHeld = false
-local unsubscribeModeChanged: (() -> ())? = nil
 
 local function resolveTargetAtReticle(): Model?
 	local camera = Workspace.CurrentCamera
@@ -153,19 +152,6 @@ function ScanInputController.Start(): boolean
 	end
 
 	isStarted = true
-	local unsubscribe = VisorShell.OnModeChanged(function(newMode: ScanMode)
-		if newMode ~= "SCAN" then
-			releaseHeldInput("MODE_CHANGED")
-			unbindAction()
-		elseif isEnabled then
-			bindAction()
-		end
-	end)
-
-	if type(unsubscribe) == "function" then
-		unsubscribeModeChanged = unsubscribe
-	end
-
 	return true
 end
 
@@ -185,6 +171,19 @@ function ScanInputController.SetEnabled(enabled: boolean): ()
 	end
 end
 
+function ScanInputController.OnModeChanged(newMode: ScanMode, _previousMode: ScanMode): ()
+	if not isStarted then
+		return
+	end
+
+	if newMode ~= "SCAN" then
+		releaseHeldInput("MODE_CHANGED")
+		unbindAction()
+	elseif isEnabled then
+		bindAction()
+	end
+end
+
 function ScanInputController.Stop(): ()
 	if not isStarted then
 		return
@@ -192,12 +191,6 @@ function ScanInputController.Stop(): ()
 
 	ScanInputController.SetEnabled(false)
 	isStarted = false
-
-	local unsubscribe = unsubscribeModeChanged
-	unsubscribeModeChanged = nil
-	if unsubscribe then
-		pcall(unsubscribe)
-	end
 end
 
 return ScanInputController
