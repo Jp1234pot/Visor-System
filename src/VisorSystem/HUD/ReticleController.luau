@@ -1,7 +1,5 @@
 --!strict
 
-local Players = game:GetService("Players")
-
 local VisorSystemFolder = script.Parent.Parent
 local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
 local CoreFolder = VisorSystemFolder:WaitForChild("Core")
@@ -9,17 +7,14 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
-local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
-local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetLockController = require(TargetingFolder:WaitForChild("TargetLockController"))
 local ScanCoordinator = require(TargetingFolder:WaitForChild("ScanCoordinator"))
 local CursorGuidanceController = require(TargetingFolder:WaitForChild("CursorGuidanceController"))
 local GuidanceMarkerRenderer = require(script.Parent:WaitForChild("GuidanceMarkerRenderer"))
 local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
+local VisorPresentationManager = require(CoreFolder:WaitForChild("VisorPresentationManager"))
 
 type TargetSnapshot = Types.TargetSnapshot
-
-local SCOPE = VisorConfig.Lifecycle.VisorScope
 
 local function getActiveModeConfig(): Types.VisorConfig
 	local mode = VisorShell.GetMode()
@@ -33,7 +28,7 @@ end
 
 local ReticleController = {}
 
-local screenGui: ScreenGui? = nil
+local reticleRoot: Frame? = nil
 local reticle: Frame? = nil
 local targetLabel: TextLabel? = nil
 local stateLabel: TextLabel? = nil
@@ -84,20 +79,14 @@ local function createText(
 	return label
 end
 
-local function buildGui(playerGui: PlayerGui)
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "VisorReticleGui"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 30
-	gui.Enabled = false
-	gui.Parent = playerGui
-
+local function buildGui(parentLayer: Frame): Frame
 	local container = Instance.new("Frame")
 	container.Name = "ReticleRoot"
 	container.Size = UDim2.fromScale(1, 1)
+	container.Position = UDim2.fromScale(0, 0)
 	container.BackgroundTransparency = 1
-	container.Parent = gui
+	container.BorderSizePixel = 0
+	container.Parent = parentLayer
 
 	local color = getActiveModeConfig().reticleColor
 
@@ -159,41 +148,28 @@ local function buildGui(playerGui: PlayerGui)
 	)
 	scanStatus.Text = ""
 
-	screenGui = gui
+	reticleRoot = container
 	reticle = center
 	targetLabel = target
 	stateLabel = state
 	distanceLabel = distance
 	scanStatusLabel = scanStatus
 
-	LifecycleManager.TrackInstance(gui, SCOPE)
+	return container
 end
 
 local function ensureGui(): boolean
-	local player = Players.LocalPlayer
-	if not player then
+	local parentLayer = VisorPresentationManager.GetLayer("HUD")
+	if not parentLayer then
 		return false
 	end
 
-	local playerGui = player:FindFirstChildOfClass("PlayerGui")
-	if not playerGui then
-		local okWait, waited = pcall(function()
-			return player:WaitForChild("PlayerGui", 5)
-		end)
-
-		if okWait and typeof(waited) == "Instance" and waited:IsA("PlayerGui") then
-			playerGui = waited
-		else
-			return false
-		end
-	end
-
-	if screenGui and screenGui.Parent == playerGui then
+	if reticleRoot and reticleRoot.Parent == parentLayer then
 		return true
 	end
 
 	ReticleController.Destroy()
-	buildGui(playerGui)
+	buildGui(parentLayer)
 	return true
 end
 
@@ -265,10 +241,6 @@ end
 function ReticleController.SetVisible(visible: boolean)
 	local wasVisible = isVisible
 	isVisible = visible
-
-	if screenGui then
-		screenGui.Enabled = visible
-	end
 
 	-- Do not retain a target while the visor is hidden.
 	if wasVisible and not visible then
@@ -354,16 +326,16 @@ end
 
 function ReticleController.Destroy()
 	ReticleController.Stop()
-	local gui = screenGui
-	screenGui = nil
+	local root = reticleRoot
+	reticleRoot = nil
 	reticle = nil
 	targetLabel = nil
 	stateLabel = nil
 	distanceLabel = nil
 	scanStatusLabel = nil
 	GuidanceMarkerRenderer.Destroy()
-	if gui then
-		gui:Destroy()
+	if root then
+		root:Destroy()
 	end
 end
 
