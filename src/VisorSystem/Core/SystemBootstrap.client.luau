@@ -17,6 +17,7 @@ export type Stage1Modules = {
 	VisorShell: any,
 	VisorActivation: any,
 	VisorPresentationManager: any,
+	VisorTransitionController: any,
 	ReticleController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
@@ -143,6 +144,7 @@ local function loadOrderedModules(): Stage1Modules
 	local visorShell = resolveModule(coreFolder, "VisorSystem/Core", "VisorShell")
 	local visorActivation = resolveModule(coreFolder, "VisorSystem/Core", "VisorActivation")
 	local visorPresentationManager = resolveModule(coreFolder, "VisorSystem/Core", "VisorPresentationManager")
+	local visorTransitionController = resolveModule(coreFolder, "VisorSystem/Core", "VisorTransitionController")
 	local cameraModeDetector = resolveModule(coreFolder, "VisorSystem/Core", "CameraModeDetector")
 	local cameraPresentationController = resolveModule(coreFolder, "VisorSystem/Core", "CameraPresentationController")
 	local reticleController = resolveModule(hudFolder, "VisorSystem/HUD", "ReticleController")
@@ -174,6 +176,7 @@ local function loadOrderedModules(): Stage1Modules
 		VisorShell = visorShell,
 		VisorActivation = visorActivation,
 		VisorPresentationManager = visorPresentationManager,
+		VisorTransitionController = visorTransitionController,
 		ReticleController = reticleController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
@@ -242,12 +245,14 @@ local function applyPresentationState(
 	presentationActive = active
 
 	if active then
+		modules.VisorTransitionController.SetPresentationActive(true)
 		modules.VisorShell.SetFrameVisible(true)
 		modules.VisorPresentationManager.SetVisible(true)
 		modules.ReticleController.SetVisible(true)
 		modules.ScanInputController.SetEnabled(true)
 		modules.VisorActivation.PlayEnter()
 	else
+		modules.VisorTransitionController.SetPresentationActive(false)
 		modules.ScanInputController.SetEnabled(false)
 		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
 		modules.VisorActivation.PlayExit()
@@ -263,6 +268,10 @@ local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 		error("SystemBootstrap failed to start VisorPresentationManager", 2)
 	end
 	modules.VisorPresentationManager.SetVisible(false)
+	if modules.VisorTransitionController.Start() ~= true then
+		error("SystemBootstrap failed to start VisorTransitionController", 2)
+	end
+	modules.VisorTransitionController.SetPresentationActive(false)
 
 	local mounted = modules.VisorShell.Mount()
 	if mounted == false then
@@ -310,6 +319,13 @@ local function bindModeChangedCallback(modules: Stage1Modules): ()
 		end)
 		if not reticleOk then
 			warn("[VisorSystem] ReticleController mode-change handler failed:", reticleError)
+		end
+
+		local transitionOk, transitionError = pcall(function()
+			modules.VisorTransitionController.OnModeChanged(newMode, previousMode)
+		end)
+		if not transitionOk then
+			warn("[VisorSystem] VisorTransitionController mode-change handler failed:", transitionError)
 		end
 	end)
 	if type(unsub) == "function" then
@@ -391,6 +407,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
+		pcall(function()
+			modules.VisorTransitionController.Stop()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -408,6 +427,9 @@ local function rollbackPreservingSessionCounter(modules: Stage1Modules?, token: 
 		end
 		pcall(function()
 			modules.VisorShell.Destroy()
+		end)
+		pcall(function()
+			modules.VisorTransitionController.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -482,6 +504,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		pcall(function()
 			modules.VisorActivation.Reset()
 		end)
+		pcall(function()
+			modules.VisorTransitionController.Stop()
+		end)
 		if not canContinuePreservingCleanup(token) then
 			return
 		end
@@ -499,6 +524,9 @@ local function cleanupRestartRuntime(modules: Stage1Modules?, token: number): ()
 		end
 		pcall(function()
 			modules.VisorShell.Destroy()
+		end)
+		pcall(function()
+			modules.VisorTransitionController.Destroy()
 		end)
 		if not canContinuePreservingCleanup(token) then
 			return
@@ -547,6 +575,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 			modules.VisorActivation.Destroy()
 		end)
 		pcall(function()
+			modules.VisorTransitionController.Stop()
+		end)
+		pcall(function()
 			modules.VisorShell.SetFrameVisible(false)
 		end)
 		pcall(function()
@@ -554,6 +585,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 		end)
 		pcall(function()
 			modules.VisorShell.Destroy()
+		end)
+		pcall(function()
+			modules.VisorTransitionController.Destroy()
 		end)
 		pcall(function()
 			modules.VisorPresentationManager.Destroy()
