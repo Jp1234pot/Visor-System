@@ -625,7 +625,6 @@ The following modules have passed individual static review:
 - VisorShell
 - VisorActivation
 - VisorTransitionController
-- XRayVisualController
 
 "SystemBootstrap.client.luau" has also passed individual static review.
 
@@ -636,6 +635,8 @@ Scanning foundation
 The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
 
 This implementation includes DataAvailabilityController, ScanCoordinator, and ScanInputController. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
+
+XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level integration checks cover its layer ownership, mode gating, motion cancellation, and bootstrap lifecycle. Roblox Studio runtime validation and Luau strict typechecking remain outstanding.
 
 ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. The current base scan result is the latest archived result held by ScanCoordinator. These modules do not provide the full visor-specific rendering experience by themselves.
 
