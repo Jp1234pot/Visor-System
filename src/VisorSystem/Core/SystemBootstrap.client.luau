@@ -259,17 +259,17 @@ end
 
 local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()
 	presentationActive = false
+	if modules.VisorPresentationManager.Start() ~= true then
+		error("SystemBootstrap failed to start VisorPresentationManager", 2)
+	end
+	modules.VisorPresentationManager.SetVisible(false)
+
 	local mounted = modules.VisorShell.Mount()
 	if mounted == false then
 		error("SystemBootstrap failed to mount VisorShell", 2)
 	end
 	modules.VisorShell.SetFrameVisible(false)
 	modules.VisorActivation.Reset()
-
-	if modules.VisorPresentationManager.Start() ~= true then
-		error("SystemBootstrap failed to start VisorPresentationManager", 2)
-	end
-	modules.VisorPresentationManager.SetVisible(false)
 
 	if modules.ReticleController.Start() ~= true then
 		error("SystemBootstrap failed to start ReticleController", 2)
