@@ -77,7 +77,9 @@ local function makeObservation(properties: TargetProperties, observedAtUnix: num
 		maxHealth = maxHealth,
 		isAlive = isAlive,
 		isPlayer = booleanField(properties.isPlayer),
-		isNPC = booleanField(properties.isNPC),
+		isNPC = if hasHumanoid == false
+			then { status = "UNAVAILABLE" }
+			else booleanField(properties.isNPC),
 	}
 end
 
