@@ -19,7 +19,7 @@ jobs:
       - name: Check out Visor-System
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.head_ref || github.ref_name }}
 
       - name: Check out the official Luau compiler
         uses: actions/checkout@v4
