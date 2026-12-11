@@ -156,8 +156,9 @@ local function ensureOverlayFrame(): Frame?
 		gui = newGui
 	else
 		pcall(function()
-			(gui :: ScreenGui).DisplayOrder = ACTIVATION_DISPLAY_ORDER
-			(gui :: ScreenGui).Enabled = true
+			local existingGui = gui :: ScreenGui
+			existingGui.DisplayOrder = ACTIVATION_DISPLAY_ORDER
+			existingGui.Enabled = true
 		end)
 	end
 
