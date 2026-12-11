@@ -26,6 +26,7 @@ export type Stage1Modules = {
 	ThermalHeatController: any,
 	CandidateDiscoveryService: any,
 	ScanCoordinator: any,
+	EncounterRecordStore: any,
 	ScanInputController: any,
 }
 
@@ -163,6 +164,11 @@ local function loadOrderedModules(): Stage1Modules
 		"VisorSystem/Targeting",
 		"CandidateDiscoveryService"
 	)
+	local encounterRecordStore = resolveModule(
+		targetingFolder,
+		"VisorSystem/Targeting",
+		"EncounterRecordStore"
+	)
 	local scanCoordinator = resolveModule(
 		targetingFolder,
 		"VisorSystem/Targeting",
@@ -195,6 +201,7 @@ local function loadOrderedModules(): Stage1Modules
 		ThermalHeatController = thermalHeatController,
 		CandidateDiscoveryService = candidateDiscoveryService,
 		ScanCoordinator = scanCoordinator,
+		EncounterRecordStore = encounterRecordStore,
 		ScanInputController = scanInputController,
 	}
 end
@@ -764,6 +771,9 @@ local function cleanupShutdownRuntime(modules: Stage1Modules?): ()
 		end)
 		pcall(function()
 			modules.VisorPresentationManager.Destroy()
+		end)
+		pcall(function()
+			modules.EncounterRecordStore.Clear()
 		end)
 		pcall(function()
 			modules.LifecycleManager.CleanupAll(false)
