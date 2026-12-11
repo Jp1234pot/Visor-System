@@ -57,10 +57,18 @@ jobs:
           compiler=".tools/luau-build/luau-compile"
           test -x "$compiler"
           count=0
+          failed=0
           while IFS= read -r -d '' file; do
             printf 'Parsing %s\n' "$file"
-            "$compiler" --only-parse "$file" >/dev/null
-            count=$((count + 1))
+            if "$compiler" --only-parse "$file" >/dev/null; then
+              count=$((count + 1))
+            else
+              failed=1
+            fi
           done < <(find "$VISOR_SOURCE_ROOT/src" -type f -name '*.luau' -print0)
           test "$count" -gt 0
+          if [[ "$failed" -ne 0 ]]; then
+            echo "One or more Luau files failed syntax parsing."
+            exit 1
+          fi
           printf 'Parsed %s Luau files successfully.\n' "$count"
