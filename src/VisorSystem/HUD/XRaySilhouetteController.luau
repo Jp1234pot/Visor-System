@@ -39,6 +39,7 @@ local isStarted = false
 local isPresentationActive = false
 local isXRayMode = false
 local refreshAccumulator = 0
+local refresh: ((boolean?) -> ())? = nil
 local colorCorrection: ColorCorrectionEffect? = nil
 local tagAddedConnection: RBXScriptConnection? = nil
 local tagRemovedConnection: RBXScriptConnection? = nil
@@ -86,10 +87,7 @@ local function watchModel(model: Model): ()
 	for _, attributeName in ipairs({ "Spectral", "XRayEligible" }) do
 		table.insert(connections, model:GetAttributeChangedSignal(attributeName):Connect(function()
 			-- A Spectral toggle immediately refreshes both eligibility and Highlight ownership.
-			refreshAccumulator = REFRESH_INTERVAL
-			if isStarted then
-				refreshAccumulator = REFRESH_INTERVAL
-			end
+			if refresh then refresh(true) end
 		end))
 	end
 	modelWatchers[model] = connections
@@ -213,7 +211,7 @@ local function syncWatchers(candidates: { CandidateRecord }): ()
 	for _, model in ipairs(stale) do disconnectModelWatcher(model) end
 end
 
-local function refresh(force: boolean?): ()
+refresh = function(force: boolean?): ()
 	if not isStarted then return end
 	local candidates = collectCandidates()
 	syncWatchers(candidates)
@@ -245,10 +243,10 @@ function XRaySilhouetteController.Start(): boolean
 	isStarted = true
 	isXRayMode = VisorShell.GetMode() == "X_RAY"
 	tagAddedConnection = CollectionService:GetInstanceAddedSignal("XRayPenetrable"):Connect(function()
-		refreshAccumulator = REFRESH_INTERVAL
+		if refresh then refresh(true) end
 	end)
 	tagRemovedConnection = CollectionService:GetInstanceRemovedSignal("XRayPenetrable"):Connect(function()
-		refreshAccumulator = REFRESH_INTERVAL
+		if refresh then refresh(true) end
 	end)
 	refresh(true)
 	return true
@@ -278,7 +276,9 @@ function XRaySilhouetteController.Stop(): ()
 	ownership:ReleaseOwner(OWNER)
 	table.clear(penetrableParts)
 	clearHighlights()
-	for model in pairs(modelWatchers) do disconnectModelWatcher(model) end
+	local watchedModels: { Model } = {}
+	for model in pairs(modelWatchers) do table.insert(watchedModels, model) end
+	for _, model in ipairs(watchedModels) do disconnectModelWatcher(model) end
 	for _, highlight in ipairs(highlightPool) do pcall(function() highlight:Destroy() end) end
 	table.clear(highlightPool)
 	for _, highlight in pairs(silhouettes) do pcall(function() highlight:Destroy() end) end

@@ -41,6 +41,7 @@ local isStarted = false
 local isPresentationActive = false
 local isThermalMode = false
 local refreshAccumulator = 0
+local refresh: ((boolean?) -> ())? = nil
 local colorCorrection: ColorCorrectionEffect? = nil
 local bloom: BloomEffect? = nil
 
@@ -221,16 +222,7 @@ local function watchModel(model: Model): ()
 	local connections: { RBXScriptConnection } = {}
 	for _, attributeName in ipairs({ "Spectral", "HasHeatSignature", "HeatLevel" }) do
 		table.insert(connections, model:GetAttributeChangedSignal(attributeName):Connect(function()
-			refreshAccumulator = REFRESH_INTERVAL
-			if isStarted then
-				-- Spectral changes immediately revoke Thermal ownership; no frame wait.
-				local spectral = model:GetAttribute("Spectral") == true
-				if spectral then
-					ownership:ReleaseOwner(OWNER)
-					clearHighlights()
-				end
-				refreshAccumulator = REFRESH_INTERVAL
-			end
+			if refresh then refresh(true) end
 		end))
 	end
 	modelWatchers[model] = connections
@@ -269,7 +261,6 @@ local function applyPartVisuals(model: Model): ()
 				end)
 				if okStrength and type(originalStrength) == "number" and originalStrength > 0 then
 					ownership:Set(surface, "EmissiveTint", OWNER, tint)
-					ownership:Set(surface, "EmissiveStrength", OWNER, math.clamp(originalStrength * (0.65 + partHeat * 0.85), 0, 8))
 				end
 			end
 
@@ -313,7 +304,7 @@ local function collectCandidates(): { HeatCandidate }
 	return result
 end
 
-local function refresh(force: boolean?): ()
+refresh = function(force: boolean?): ()
 	if not isStarted then return end
 	local candidates = collectCandidates()
 	syncWatchers(candidates)
@@ -385,7 +376,9 @@ function ThermalHeatController.Stop(): ()
 	isThermalMode = false
 	ownership:ReleaseOwner(OWNER)
 	clearHighlights()
-	for model in pairs(modelWatchers) do disconnectModelWatcher(model) end
+	local watchedModels: { Model } = {}
+	for model in pairs(modelWatchers) do table.insert(watchedModels, model) end
+	for _, model in ipairs(watchedModels) do disconnectModelWatcher(model) end
 	for _, highlight in ipairs(highlightPool) do
 		pcall(function() highlight:Destroy() end)
 	end
