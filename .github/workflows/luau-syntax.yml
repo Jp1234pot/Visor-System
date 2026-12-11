@@ -16,10 +16,18 @@ jobs:
     name: Parse Luau source
     runs-on: ubuntu-latest
     steps:
-      - name: Check out Visor-System
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Download Visor-System source archive
+        env:
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive_url="https://codeload.github.com/${GITHUB_REPOSITORY}/zip/refs/heads/${SOURCE_REF}"
+          curl --fail --location --retry 3 "$archive_url" --output "$RUNNER_TEMP/visor-source.zip"
+          mkdir -p "$RUNNER_TEMP/visor-source"
+          unzip -q "$RUNNER_TEMP/visor-source.zip" -d "$RUNNER_TEMP/visor-source"
+          source_root="$(find "$RUNNER_TEMP/visor-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$source_root"
+          echo "VISOR_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
 
       - name: Check out the official Luau compiler
         uses: actions/checkout@v4
@@ -53,6 +61,6 @@ jobs:
             printf 'Parsing %s\n' "$file"
             "$compiler" --only-parse "$file" >/dev/null
             count=$((count + 1))
-          done < <(find src -type f -name '*.luau' -print0)
+          done < <(find "$VISOR_SOURCE_ROOT/src" -type f -name '*.luau' -print0)
           test "$count" -gt 0
           printf 'Parsed %s Luau files successfully.\n' "$count"
