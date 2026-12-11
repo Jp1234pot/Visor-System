@@ -12,6 +12,7 @@ local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
 local TargetPropertyCollector = require(script.Parent:WaitForChild("TargetPropertyCollector"))
 local DataAvailabilityController = require(script.Parent:WaitForChild("DataAvailabilityController"))
 local ModeEligibilityFilter = require(script.Parent:WaitForChild("ModeEligibilityFilter"))
+local EncounterRecordStore = require(script.Parent:WaitForChild("EncounterRecordStore"))
 
 type TargetCandidate = Types.TargetCandidate
 type ScanMode = VisorTypes.ScanMode
@@ -293,6 +294,21 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 		end
 
 		result = completedResult
+		if refreshed.targetKey ~= nil then
+			local okRecord, recorded = pcall(function()
+				return EncounterRecordStore.RecordCompletedScan(
+					refreshed.targetKey,
+					refreshed.displayName,
+					latestProperties,
+					os.time()
+				)
+			end)
+			if not okRecord then
+				warn("[VisorSystem] Encounter record creation failed:", recorded)
+			elseif not recorded then
+				warn("[VisorSystem] Completed scan has no merge-safe identity; encounter record was not created")
+			end
+		end
 		state = "ARCHIVED"
 		elapsedSeconds = getScanDuration()
 		lastReason = nil
