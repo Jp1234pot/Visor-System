@@ -15,6 +15,8 @@ local TargetDetector = require(TargetingFolder:WaitForChild("TargetDetector"))
 local ModeEligibilityFilter = require(TargetingFolder:WaitForChild("ModeEligibilityFilter"))
 local EncounterRecordStore = require(TargetingFolder:WaitForChild("EncounterRecordStore"))
 
+type EncounterRecord = EncounterRecordStore.EncounterRecord
+
 local XRayEncounterController = {}
 
 local SCOPE = VisorConfig.Lifecycle.VisorScope
@@ -23,7 +25,6 @@ local PANEL_WIDTH = 286
 local ROW_HEIGHT = 43
 
 local root: Frame? = nil
-local header: TextLabel? = nil
 local emptyLabel: TextLabel? = nil
 local rows: { Frame } = {}
 local rowNames: { TextLabel } = {}
@@ -64,6 +65,8 @@ local function buildGui(parentLayer: Frame): boolean
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.Parent = parentLayer
+	root = panel
+	LifecycleManager.TrackInstance(panel, SCOPE)
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = ACCENT_COLOR
@@ -110,13 +113,10 @@ local function buildGui(parentLayer: Frame): boolean
 		table.insert(newDetails, detailLabel)
 	end
 
-	root = panel
-	header = title
 	emptyLabel = noRecords
 	rows = newRows
 	rowNames = newNames
 	rowDetails = newDetails
-	LifecycleManager.TrackInstance(panel, SCOPE)
 	return true
 end
 
@@ -132,7 +132,7 @@ local function formatAge(timestamp: number): string
 	return tostring(math.floor(elapsed / 86400)) .. "D AGO"
 end
 
-local function formatHealth(record): string
+local function formatHealth(record: EncounterRecord): string
 	local observation = record.latestObservation
 	local health = observation.health
 	local maxHealth = observation.maxHealth
@@ -153,7 +153,7 @@ end
 
 local function updatePanel(): ()
 	local panel = root
-	if not panel then
+	if not panel or panel.Parent == nil then
 		return
 	end
 
@@ -165,7 +165,7 @@ local function updatePanel(): ()
 
 	local camera = Workspace.CurrentCamera
 	local candidates = if camera then TargetDetector.GetAllCandidates(camera) else {}
-	local matches: { { record: any, distance: number } } = {}
+	local matches: { { record: EncounterRecord, distance: number } } = {}
 	local seen: { [string]: boolean } = {}
 
 	for _, candidate in ipairs(candidates) do
@@ -262,7 +262,6 @@ function XRayEncounterController.Destroy(): ()
 	XRayEncounterController.Stop()
 	local panel = root
 	root = nil
-	header = nil
 	emptyLabel = nil
 	table.clear(rows)
 	table.clear(rowNames)
