@@ -101,7 +101,7 @@ local function acquireHighlight(model: Model): Highlight?
 		if count >= MAX_SILHOUETTES then return nil end
 		highlight = Instance.new("Highlight")
 		highlight.Name = "VisorXRaySilhouette"
-		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 		highlight.FillColor = FILL_COLOR
 		highlight.OutlineColor = OUTLINE_COLOR
 		highlight.FillTransparency = FILL_TRANSPARENCY

@@ -1,41 +1,47 @@
 # Visor-System
-A visor system featuring a client-side exploration, with multiple scanning modes, contextual target acquisition, environmental visualization, session-based records, and a modular interactive interface.
 
-# Research references 🫆
+A client-side Roblox visor framework with three modes: **SCAN**, **X-RAY**, and **THERMAL**. Target discovery, mode eligibility, scan execution, visual presentation, and session-local encounter records are separate responsibilities.
 
-These references influence how the structures are designed.
+## Setup
 
-Original Metroid Prime manual
+The repository includes a Rojo project mapping in `default.project.json`.
 
-https://www.gamesdatabase.org/Media/SYSTEM/Nintendo_GameCube/manual/Formated/Metroid_Prime_-_2002_-_Nintendo.pdf
+1. Install [Rojo](https://rojo.space/) and Roblox Studio.
+2. Clone this repository.
+3. From the repository root, run `rojo serve default.project.json`.
+4. Connect the Rojo Studio plugin to the running server.
+5. Confirm that `VisorSystem` appears under `StarterPlayer > StarterPlayerScripts`.
+6. Press Play and test in first-person. The bootstrap is a LocalScript under `Core`.
 
-This documents the radar, targetting reticle, threat judgement, visor interface.
+See [docs/SETUP.md](docs/SETUP.md) for the exact mapping, target tags, attributes, and validation notes.
 
-Metroid Prime Trilogy manual
+## Target registration
 
-https://metroiddatabase.com/old_site/mp3/mpt_manual.pdf
+Tag a Model, BasePart, Attachment, or supported BillboardGui reference with `VisorTarget`. The target must resolve to a Model containing a BasePart focus part.
 
-This documents scan-target highlighting and aim cursor, holds to scan, and Logbook associated.
-It also describe the difference between how each visors should work.
+Eligibility is explicit:
 
-Devs technical reference
+- SCAN: `Scannable = true`
+- X-RAY: `XRayEligible = true`
+- THERMAL: `HasHeatSignature = true`
 
-https://threewave.com/metroid-stories
+THERMAL gradients require a numeric `HeatLevel` attribute in the range 0 to 1. Without it, the target uses a neutral unmeasured visual state.
 
-This one also explained how the original game each visor modes handle the rendering, and performance.
+During SCAN, a target must remain discovered, eligible, within acquisition range, inside the configured reticle cone, and unobstructed until analysis completes.
 
-Such as Visor added markers and zooming window and removing some other elements for visual interpretation, and to make room for other features.
+## Research references
 
-# Our Workflows 🫄
-We created these rules to maintain such project's rules workplace. 
+- [Official Nintendo Metroid Prime manual](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/GCN_Metroid_Prime?_a=DATC1RAAZAA0)
+- [Official Nintendo Metroid Prime Trilogy manual](https://m1.nintendo.net/docvc/RVL/EUR/R3MP/R3MP_E.pdf)
+- [Metroid development stories](https://threewave.com/metroid-stories), a developer-story archive rather than formal API documentation.
 
-1. Before presenting a project, conduct a search for relevant information, especially reviewing official documents, related archives, and community discussions. Gathering these information will be beneficial for development.
+## Validation
 
-2. The repository comes first; we constantly monitor the files for accuracy,
-rather than assuming previous versions are the source of Truth.
+GitHub Actions parses every Luau source file and runs the repository's standalone behavioral tests. It does not execute Roblox engine behavior in Studio. Roblox-aware strict analysis and engine-backed integration still require the appropriate Roblox tooling.
 
-3.  Suggest feasible ideas before starting, No revisions will be made without approval.
+## Development rules
 
-4. Separated evidence, official documents, repository facts, player reviews, and developer decisions must not be mixed together under any circumstances.
-
-(These texts have been translated, so please excuse any awkwardness if they sound strange.)
+- Treat the repository as the implementation source of truth.
+- Keep external references, repository facts, and design decisions distinct.
+- Work on feature branches. Do not revise `main` directly.
+- Keep all new and modified Luau source under `--!strict`.

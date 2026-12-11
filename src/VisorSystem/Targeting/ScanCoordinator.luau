@@ -1,5 +1,6 @@
 --!strict
 
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
@@ -107,33 +108,48 @@ local function reset(reason: string?): ()
 	lastReason = reason
 end
 
-local function resolveCurrentCandidate(): TargetCandidate?
-	local candidate = activeCandidate
-	if not candidate or activeMode ~= "SCAN" then
-		return nil
+local function resolveCurrentCandidate(): (TargetCandidate?, string?)
+	local previousCandidate = activeCandidate
+	if not previousCandidate or activeMode ~= "SCAN" then return nil, "NO_ACTIVE_SCAN" end
+	local camera = Workspace.CurrentCamera
+	if not camera then return nil, "CAMERA_UNAVAILABLE" end
+
+	-- Re-resolve through the live discovery set so removing the tag invalidates the scan.
+	local candidate = TargetDetector.GetCandidateForModel(previousCandidate.model, camera, nil)
+	if not candidate then return nil, "DISCOVERY_LOST" end
+	if not candidate.model:IsDescendantOf(Workspace)
+		or not candidate.focusPart:IsDescendantOf(candidate.model) then
+		return nil, "TARGET_UNAVAILABLE"
 	end
-
-	local ok, usable = pcall(function()
-		local camera = Workspace.CurrentCamera
-		if not camera
-			or not candidate.model:IsDescendantOf(Workspace)
-			or not candidate.focusPart:IsDescendantOf(candidate.model) then
-			return false
-		end
-
-		local distance = (candidate.focusPart.Position - camera.CFrame.Position).Magnitude
-		return distance <= VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS
-	end)
-
-	if not ok or not usable then
-		return nil
-	end
-
 	if ModeEligibilityFilter.Evaluate(candidate, "SCAN") ~= "ELIGIBLE" then
-		return nil
+		return nil, "TARGET_INELIGIBLE"
 	end
 
-	return candidate
+	local origin = camera.CFrame.Position
+	local offset = candidate.focusPart.Position - origin
+	local distance = offset.Magnitude
+	if distance <= 0 or distance > VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS then
+		return nil, "OUT_OF_RANGE"
+	end
+	local direction = offset.Unit
+	local minimumAlignment = math.cos(math.rad(VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES))
+	if camera.CFrame.LookVector:Dot(direction) < minimumAlignment then
+		return nil, "OUTSIDE_SCAN_FOV"
+	end
+
+	local raycastParams = RaycastParams.new()
+	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+	raycastParams.IgnoreWater = true
+	local exclusions: { Instance } = {}
+	local localPlayer = Players.LocalPlayer
+	local character = if localPlayer then localPlayer.Character else nil
+	if character then table.insert(exclusions, character) end
+	raycastParams.FilterDescendantsInstances = exclusions
+	local hit = Workspace:Raycast(origin, offset, raycastParams)
+	if not hit or not hit.Instance:IsDescendantOf(candidate.model) then
+		return nil, "LINE_OF_SIGHT_BLOCKED"
+	end
+	return candidate, nil
 end
 
 local function makeBaseScanResult(
@@ -241,9 +257,10 @@ function ScanCoordinator.Update(deltaTime: number): ScanSnapshot
 		return makeSnapshot()
 	end
 
-	local refreshed = resolveCurrentCandidate()
-	if not refreshed then
-		ScanCoordinator.Cancel("TARGET_UNAVAILABLE")
+	local okResolve, refreshed, invalidReason = pcall(resolveCurrentCandidate)
+	if not okResolve or not refreshed then
+		local reason = if okResolve then invalidReason else "TARGET_VALIDATION_FAILED"
+		ScanCoordinator.Cancel(reason or "TARGET_UNAVAILABLE")
 		return makeSnapshot()
 	end
 	activeCandidate = refreshed

@@ -31,7 +31,7 @@ jobs:
           echo "VISOR_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
 
       - name: Check out the official Luau compiler
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: luau-lang/luau
           ref: 5d0e79e61d11ac01888802afabf2476d4e18a0f4

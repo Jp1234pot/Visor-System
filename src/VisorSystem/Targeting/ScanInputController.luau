@@ -18,6 +18,8 @@ local ScanInputController = {}
 
 local ACTION_NAME = "VisorSystem_HoldToScan"
 local MAX_RAY_DISTANCE = VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS
+local SCAN_FOV_HALF_ANGLE_DEGREES = VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES
+local MIN_RETICLE_ALIGNMENT_DOT = math.cos(math.rad(SCAN_FOV_HALF_ANGLE_DEGREES))
 local ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 
 local isStarted = false
@@ -35,6 +37,10 @@ local function resolveTargetAtReticle(): Model?
 		camera.ViewportSize.X * 0.5,
 		camera.ViewportSize.Y * 0.5
 	)
+
+	if ray.Direction:Dot(camera.CFrame.LookVector) < MIN_RETICLE_ALIGNMENT_DOT then
+		return nil
+	end
 
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -62,7 +68,11 @@ local function resolveTargetAtReticle(): Model?
 		if current:IsA("Model") then
 			local candidate = TargetDetector.GetCandidateForModel(current, camera, "SCAN")
 			if candidate then
-				return candidate.model
+				local targetOffset = candidate.focusPart.Position - camera.CFrame.Position
+				if targetOffset.Magnitude > 0
+					and camera.CFrame.LookVector:Dot(targetOffset.Unit) >= MIN_RETICLE_ALIGNMENT_DOT then
+					return candidate.model
+				end
 			end
 		end
 		current = current.Parent
