@@ -1,0 +1,79 @@
+name: Luau syntax
+
+on:
+  push:
+    branches:
+      - main
+      - feature/scan-coordination-foundation
+      - feature/thermal-xray-visuals
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: Parse Luau source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Visor-System source archive
+        env:
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive_url="https://codeload.github.com/${GITHUB_REPOSITORY}/zip/refs/heads/${SOURCE_REF}"
+          curl --fail --location --retry 3 "$archive_url" --output "$RUNNER_TEMP/visor-source.zip"
+          mkdir -p "$RUNNER_TEMP/visor-source"
+          unzip -q "$RUNNER_TEMP/visor-source.zip" -d "$RUNNER_TEMP/visor-source"
+          source_root="$(find "$RUNNER_TEMP/visor-source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$source_root"
+          echo "VISOR_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
+
+      - name: Check out the official Luau compiler
+        uses: actions/checkout@v4
+        with:
+          repository: luau-lang/luau
+          ref: 5d0e79e61d11ac01888802afabf2476d4e18a0f4
+          path: .tools/luau
+
+      - name: Configure Luau
+        run: >
+          cmake -S .tools/luau -B .tools/luau-build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLUAU_BUILD_CLI=ON
+          -DLUAU_BUILD_TESTS=OFF
+
+      - name: Build Luau compiler
+        run: >
+          cmake --build .tools/luau-build
+          --target Luau.Compile.CLI
+          --target Luau.Repl.CLI
+          --config Release
+          --parallel 2
+
+      - name: Parse every Luau source file
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=".tools/luau-build/luau-compile"
+          test -x "$compiler"
+          count=0
+          failed=0
+          while IFS= read -r -d '' file; do
+            printf 'Parsing %s\n' "$file"
+            if "$compiler" --only-parse "$file" >/dev/null; then
+              count=$((count + 1))
+            else
+              failed=1
+            fi
+          done < <(find "$VISOR_SOURCE_ROOT/src" -type f -name '*.luau' -print0)
+          test "$count" -gt 0
+          if [[ "$failed" -ne 0 ]]; then
+            echo "One or more Luau files failed syntax parsing."
+            exit 1
+          fi
+          printf 'Parsed %s Luau files successfully.\n' "$count"
+          luau=".tools/luau-build/luau"
+          test -x "$luau"
+          "$luau" "$VISOR_SOURCE_ROOT/tests/run.luau"

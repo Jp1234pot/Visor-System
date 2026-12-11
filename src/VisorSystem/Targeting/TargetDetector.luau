@@ -112,7 +112,8 @@ local function resolveModel(taggedInstance: Instance): (Model?, BasePart?)
 		local model = targetPart:FindFirstAncestorOfClass("Model")
 
 		if model then
-			return model, targetPart
+			-- Resolve all tags under a Model to one preferred focus part.
+			return model, resolveFocusPart(model) or targetPart
 		end
 	end
 
@@ -215,10 +216,12 @@ function TargetDetector.GetAllCandidates(camera: Camera?): { TargetCandidate }
 
 	local origin = activeCamera.CFrame.Position
 	local result: { TargetCandidate } = {}
+	local seenModels: { [Model]: boolean } = {}
 
 	for _, taggedInstance in ipairs(CandidateDiscoveryService.GetCandidates()) do
 		local model, focusPart = resolveModel(taggedInstance)
-		if model and focusPart and not isLocalCharacterModel(model) then
+		if model and focusPart and not seenModels[model] and not isLocalCharacterModel(model) then
+			seenModels[model] = true
 			local candidate = makeCandidate(
 				model,
 				focusPart,
@@ -245,11 +248,13 @@ function TargetDetector.GetBestCandidate(camera: Camera?, mode: ScanMode?): Targ
 	local bestCandidate: TargetCandidate? = nil
 	local bestCenterDelta = math.huge
 	local bestDistance = math.huge
+	local seenModels: { [Model]: boolean } = {}
 
 	for _, taggedInstance in ipairs(CandidateDiscoveryService.GetCandidates()) do
 		local model, focusPart = resolveModel(taggedInstance)
 
-		if model and focusPart then
+		if model and focusPart and not seenModels[model] then
+			seenModels[model] = true
 			if not isLocalCharacterModel(model) then
 				local candidate = makeCandidate(
 					model,

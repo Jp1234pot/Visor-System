@@ -1,19 +1,13 @@
 --!strict
 
-local Players = game:GetService("Players")
-
-local VisorSystemFolder = script.Parent.Parent
-local SharedFolder = VisorSystemFolder:WaitForChild("Shared")
-local CoreFolder = script.Parent
-
+local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
-local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
+local VisorRules = require(SharedFolder:WaitForChild("VisorRules"))
+local VisorPresentationManager = require(script.Parent:WaitForChild("VisorPresentationManager"))
 
 export type ScanModeName = VisorTypes.ScanMode
 export type ModeChangedListener = VisorTypes.ModeChangedCallback
-
-local VISOR_SCOPE: VisorTypes.LifecycleScope = VisorConfig.Lifecycle.VisorScope
 
 local VALID_MODES: { [string]: ScanModeName } = {
 	SCAN = "SCAN",
@@ -23,41 +17,18 @@ local VALID_MODES: { [string]: ScanModeName } = {
 
 local function resolveDefaultMode(): ScanModeName
 	local shellCfg = (VisorConfig :: any).Shell
-	if type(shellCfg) == "table" then
-		local configured = VALID_MODES[shellCfg.DefaultModeName]
-		if configured then
-			return configured
-		end
-	end
-	return "SCAN"
+	local configured = if type(shellCfg) == "table" and type(shellCfg.DefaultModeName) == "string"
+		then shellCfg.DefaultModeName
+		else "SCAN"
+	return VisorRules.ResolveDefaultMode(configured, VisorConfig.Capabilities.ScanAvailable) :: ScanModeName
 end
 
 local VisorShell = {}
 
-local screenGui: ScreenGui? = nil
 local mainFrame: Frame? = nil
 local currentMode: ScanModeName = resolveDefaultMode()
-local isMounted: boolean = false
+local isMounted = false
 local modeChangedListeners: { [ModeChangedListener]: boolean } = {}
-
-local function getPlayerGui(): PlayerGui?
-	local localPlayer = Players.LocalPlayer
-	if not localPlayer then
-		return nil
-	end
-
-	local gui = localPlayer:FindFirstChildOfClass("PlayerGui")
-	if not gui then
-		local okWait, waitedGui = pcall(function()
-			return localPlayer:WaitForChild("PlayerGui", 5)
-		end)
-		if okWait and typeof(waitedGui) == "Instance" and waitedGui:IsA("PlayerGui") then
-			gui = waitedGui
-		end
-	end
-
-	return gui
-end
 
 local function normalizeMode(modeName: unknown): ScanModeName?
 	if type(modeName) == "string" then
@@ -90,14 +61,7 @@ local function publishModeChanged(newMode: ScanModeName, previousMode: ScanModeN
 	end
 end
 
-local function createMinimalShellHierarchy(parentGui: PlayerGui, startVisible: boolean): (ScreenGui, Frame)
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "VisorSystemShellGui"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.Enabled = startVisible
-	gui.Parent = parentGui
-
+local function createShellFrame(parent: Frame, startVisible: boolean): Frame
 	local frame = Instance.new("Frame")
 	frame.Name = "VisorMainFrame"
 	frame.Size = UDim2.fromScale(1, 1)
@@ -106,45 +70,48 @@ local function createMinimalShellHierarchy(parentGui: PlayerGui, startVisible: b
 	frame.BorderSizePixel = 0
 	frame.Visible = startVisible
 	frame:SetAttribute("ActiveScanMode", currentMode)
-	frame.Parent = gui
-
-	return gui, frame
+	frame.Parent = parent
+	return frame
 end
 
 function VisorShell.Mount(_self: any?): boolean
-	if isMounted and screenGui ~= nil and mainFrame ~= nil then
-		return true
-	end
-
-	local playerGui = getPlayerGui()
-	if not playerGui then
+	local shellLayer = VisorPresentationManager.GetLayer("Shell")
+	if not shellLayer then
 		return false
 	end
 
-	local startVisible = resolveStartVisible()
-	local gui, frame = createMinimalShellHierarchy(playerGui, startVisible)
+	if isMounted and mainFrame ~= nil and mainFrame.Parent == shellLayer then
+		return true
+	end
 
-	screenGui = gui
+	local staleFrame = mainFrame
+	mainFrame = nil
+	isMounted = false
+	if staleFrame then
+		pcall(function()
+			staleFrame:Destroy()
+		end)
+	end
+
+	local ok, frame = pcall(createShellFrame, shellLayer, resolveStartVisible())
+	if not ok then
+		return false
+	end
+
 	mainFrame = frame
 	isMounted = true
-
-	LifecycleManager.TrackInstance(gui, VISOR_SCOPE)
-
 	return true
 end
 
 function VisorShell.SetFrameVisible(_selfOrVisible: any, maybeVisible: any): ()
 	local visibleArg = if type(_selfOrVisible) == "boolean" then _selfOrVisible else maybeVisible
-	if type(visibleArg) ~= "boolean" then
+	if type(visibleArg) ~= "boolean" or not isMounted or mainFrame == nil then
 		return
 	end
 
-	if not isMounted or screenGui == nil or mainFrame == nil then
-		return
-	end
-
-	screenGui.Enabled = visibleArg
-	mainFrame.Visible = visibleArg
+	pcall(function()
+		(mainFrame :: Frame).Visible = visibleArg
+	end)
 end
 
 function VisorShell.OnModeChanged(_selfOrListener: any, maybeListener: any?): () -> ()
@@ -166,13 +133,21 @@ function VisorShell.OnModeChanged(_selfOrListener: any, maybeListener: any?): ()
 	end
 end
 
+function VisorShell.IsModeAvailable(modeName: string): boolean
+	return VisorShell.GetModeAvailability(modeName) == "AVAILABLE"
+end
+
+function VisorShell.GetModeAvailability(modeName: string): string
+	if not normalizeMode(modeName) then return "UNAVAILABLE" end
+	return VisorRules.GetModeAvailability(modeName, VisorConfig.Capabilities.ScanAvailable)
+end
+
 function VisorShell.SetMode(_selfOrMode: any, maybeMode: any): boolean
 	local rawMode = if type(_selfOrMode) == "string" then _selfOrMode else maybeMode
 	local resolvedMode = normalizeMode(rawMode)
-	if not resolvedMode then
-		return false
-	end
-
+	if not resolvedMode then return false end
+	local acceptedMode, accepted = VisorRules.ResolveModeTransition(currentMode, resolvedMode, VisorConfig.Capabilities.ScanAvailable)
+	if not accepted or acceptedMode ~= resolvedMode then return false end
 	local previousMode = currentMode
 	if resolvedMode == previousMode then
 		return true
@@ -187,7 +162,6 @@ function VisorShell.SetMode(_selfOrMode: any, maybeMode: any): boolean
 
 	-- Synchronous by design: scan owners clear state before SetMode returns.
 	publishModeChanged(resolvedMode, previousMode)
-
 	return true
 end
 
@@ -196,10 +170,7 @@ function VisorShell.GetMode(_self: any?): ScanModeName
 end
 
 function VisorShell.Destroy(_self: any?): ()
-	local guiToDestroy = screenGui
 	local frameToDestroy = mainFrame
-
-	screenGui = nil
 	mainFrame = nil
 	isMounted = false
 	table.clear(modeChangedListeners)
@@ -207,12 +178,6 @@ function VisorShell.Destroy(_self: any?): ()
 	if frameToDestroy ~= nil then
 		pcall(function()
 			frameToDestroy:Destroy()
-		end)
-	end
-
-	if guiToDestroy ~= nil then
-		pcall(function()
-			guiToDestroy:Destroy()
 		end)
 	end
 end
