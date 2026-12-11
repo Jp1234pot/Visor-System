@@ -327,16 +327,6 @@ refresh = function(force: boolean?): ()
 		end
 	end
 
-	for model in pairs(selected) do
-		local highlight = activeHighlights[model] or acquireHighlight(model)
-		if highlight then
-			local modelHeat = VisorRules.ClampUnit(model:GetAttribute("HeatLevel"), DEFAULT_HEAT)
-			highlight.FillColor = heatColor(modelHeat)
-			highlight.OutlineColor = heatColor(modelHeat):Lerp(Color3.new(1, 1, 1), OUTLINE_MIX)
-			applyPartVisuals(model)
-		end
-	end
-
 	local stale: { Model } = {}
 	for model in pairs(activeHighlights) do
 		if not selected[model] or not model:IsDescendantOf(Workspace) then table.insert(stale, model) end
@@ -345,6 +335,16 @@ refresh = function(force: boolean?): ()
 		releaseHighlight(model)
 		for _, descendant in ipairs(model:GetDescendants()) do
 			ownership:ReleaseInstance(descendant, OWNER)
+		end
+	end
+
+	for model in pairs(selected) do
+		local highlight = activeHighlights[model] or acquireHighlight(model)
+		if highlight then
+			local modelHeat = VisorRules.ClampUnit(model:GetAttribute("HeatLevel"), DEFAULT_HEAT)
+			highlight.FillColor = heatColor(modelHeat)
+			highlight.OutlineColor = heatColor(modelHeat):Lerp(Color3.new(1, 1, 1), OUTLINE_MIX)
+			applyPartVisuals(model)
 		end
 	end
 

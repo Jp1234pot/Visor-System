@@ -19,8 +19,4 @@ return function()
 	assert(Rules.EvaluateEligibility("X_RAY", false, true) == "ELIGIBLE", "Spectral forces X-Ray")
 	assert(Rules.EvaluateEligibility("THERMAL", true, false) == "ELIGIBLE", "ordinary Thermal")
 	assert(Rules.EvaluateEligibility("X_RAY", nil, false) == "UNKNOWN", "unknown remains unknown")
-	assert(Rules.ResolveVisualOwner(true, false, true) == "X_RAY", "Spectral ownership")
-	assert(Rules.ResolveVisualOwner(false, true, true) == "THERMAL", "ordinary heat ownership")
-	assert(Rules.ResolveVisualOwner(false, true, false) == "X_RAY", "X-Ray ownership")
-	assert(Rules.ResolveVisualOwner(false, false, false) == nil, "no implicit ownership")
 end

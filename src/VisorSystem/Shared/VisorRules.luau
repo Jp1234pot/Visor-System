@@ -1,7 +1,6 @@
 --!strict
 local VisorRules = {}
 export type Eligibility = "ELIGIBLE" | "INELIGIBLE" | "UNKNOWN"
-export type VisualOwner = "X_RAY" | "THERMAL"
 function VisorRules.ClampUnit(value: any, fallback: number?): number
 	local safeFallback = if type(fallback) == "number" and fallback == fallback then math.clamp(fallback, 0, 1) else 0
 	if type(value) ~= "number" or value ~= value then return safeFallback end
@@ -34,10 +33,5 @@ function VisorRules.EvaluateEligibility(mode: string, attributeValue: any, spect
 	if type(attributeValue) ~= "boolean" then return "UNKNOWN" end
 	return if attributeValue then "ELIGIBLE" else "INELIGIBLE"
 end
-function VisorRules.ResolveVisualOwner(spectral: boolean, xrayEligible: boolean, thermalEligible: boolean): VisualOwner?
-	if spectral then return "X_RAY" end
-	if thermalEligible then return "THERMAL" end
-	if xrayEligible then return "X_RAY" end
-	return nil
-end
+
 return table.freeze(VisorRules)
