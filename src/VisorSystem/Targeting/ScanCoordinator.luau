@@ -8,6 +8,7 @@ local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
+local ScanValidation = require(SharedFolder:WaitForChild("ScanValidation"))
 local SnapshotSerializer = require(SharedFolder:WaitForChild("SnapshotSerializer"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
@@ -128,12 +129,14 @@ local function resolveCurrentCandidate(): (TargetCandidate?, string?)
 	local origin = camera.CFrame.Position
 	local offset = candidate.focusPart.Position - origin
 	local distance = offset.Magnitude
-	if distance <= 0 or distance > VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS then
+	if not ScanValidation.IsWithinRange(distance, VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS) or distance == 0 then
 		return nil, "OUT_OF_RANGE"
 	end
 	local direction = offset.Unit
-	local minimumAlignment = math.cos(math.rad(VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES))
-	if camera.CFrame.LookVector:Dot(direction) < minimumAlignment then
+	if not ScanValidation.IsWithinCone(
+		camera.CFrame.LookVector:Dot(direction),
+		VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES
+	) then
 		return nil, "OUTSIDE_SCAN_FOV"
 	end
 
