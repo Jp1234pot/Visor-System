@@ -44,6 +44,10 @@ local refreshAccumulator = 0
 local refresh: ((boolean?) -> ())? = nil
 local colorCorrection: ColorCorrectionEffect? = nil
 local bloom: BloomEffect? = nil
+local overlayAddedConnection: RBXScriptConnection? = nil
+local overlayRemovedConnection: RBXScriptConnection? = nil
+local washoutAddedConnection: RBXScriptConnection? = nil
+local washoutRemovedConnection: RBXScriptConnection? = nil
 
 type HeatCandidate = {
 	model: Model,
@@ -355,6 +359,19 @@ function ThermalHeatController.Start(): boolean
 	if isStarted then return false end
 	isStarted = true
 	isThermalMode = VisorShell.GetMode() == "THERMAL"
+	overlayAddedConnection = CollectionService:GetInstanceAddedSignal("ThermalHotspotOverlay"):Connect(function()
+		if refresh then refresh(true) end
+	end)
+	overlayRemovedConnection = CollectionService:GetInstanceRemovedSignal("ThermalHotspotOverlay"):Connect(function(instance: Instance)
+		ownership:ReleaseInstance(instance, OWNER)
+		if refresh then refresh(true) end
+	end)
+	washoutAddedConnection = CollectionService:GetInstanceAddedSignal("ThermalWashoutZone"):Connect(function()
+		if refresh then refresh(true) end
+	end)
+	washoutRemovedConnection = CollectionService:GetInstanceRemovedSignal("ThermalWashoutZone"):Connect(function()
+		if refresh then refresh(true) end
+	end)
 	refresh(true)
 	return true
 end
@@ -393,6 +410,10 @@ function ThermalHeatController.Stop(): ()
 		pcall(function() highlight:Destroy() end)
 	end
 	table.clear(activeHighlights)
+	if overlayAddedConnection then overlayAddedConnection:Disconnect(); overlayAddedConnection = nil end
+	if overlayRemovedConnection then overlayRemovedConnection:Disconnect(); overlayRemovedConnection = nil end
+	if washoutAddedConnection then washoutAddedConnection:Disconnect(); washoutAddedConnection = nil end
+	if washoutRemovedConnection then washoutRemovedConnection:Disconnect(); washoutRemovedConnection = nil end
 	if colorCorrection then colorCorrection:Destroy(); colorCorrection = nil end
 	if bloom then bloom:Destroy(); bloom = nil end
 end
