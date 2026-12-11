@@ -471,7 +471,7 @@ A session encounter record is created only after ScanCoordinator successfully ar
 
 EncounterRecordStore accepts only merge-safe identity keys produced from explicit identity attributes or registered identity keys. Tentative spatial identity and unresolved identity are rejected. Display names are descriptive fields and are never used as identity keys.
 
-Records are held in client memory for the current session. They are not written to DataStoreService, replicated to a server, or retained after the client session ends. The store is bounded to 128 records and evicts the oldest record when full. Repeated completed scans of the same merge-safe identity update its latest observation and increment its scan count.
+Records are held in client memory for the current session. They are not written to DataStoreService, replicated to a server, or retained after the client session ends. An explicit SystemBootstrap shutdown clears the encounter store; a runtime restart preserves it. The store is bounded to 128 records and evicts the oldest record when full. Repeated completed scans of the same merge-safe identity update its latest observation and increment its scan count.
 
 Each record retains its first and latest observation timestamps, display name, identity source, scan count, and latest SCAN observation. Health, maximum health, humanoid presence, alive state, and player/NPC classification retain explicit availability states. A health value is labelled as observed at scan time. It is not refreshed while the target is absent and must not be presented as current health.
 
