@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: luau-lang/luau
-          ref: master
+          ref: 5d0e79e61d11ac01888802afabf2476d4e18a0f4
           path: .tools/luau
 
       - name: Configure Luau
