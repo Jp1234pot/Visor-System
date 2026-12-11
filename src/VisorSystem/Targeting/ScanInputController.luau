@@ -8,6 +8,7 @@ local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
+local ScanValidation = require(SharedFolder:WaitForChild("ScanValidation"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
 local ScanCoordinator = require(script.Parent:WaitForChild("ScanCoordinator"))
@@ -19,7 +20,6 @@ local ScanInputController = {}
 local ACTION_NAME = "VisorSystem_HoldToScan"
 local MAX_RAY_DISTANCE = VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS
 local SCAN_FOV_HALF_ANGLE_DEGREES = VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES
-local MIN_RETICLE_ALIGNMENT_DOT = math.cos(math.rad(SCAN_FOV_HALF_ANGLE_DEGREES))
 local ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 
 local isStarted = false
@@ -38,7 +38,7 @@ local function resolveTargetAtReticle(): Model?
 		camera.ViewportSize.Y * 0.5
 	)
 
-	if ray.Direction:Dot(camera.CFrame.LookVector) < MIN_RETICLE_ALIGNMENT_DOT then
+	if not ScanValidation.IsWithinCone(ray.Direction:Dot(camera.CFrame.LookVector), SCAN_FOV_HALF_ANGLE_DEGREES) then
 		return nil
 	end
 
@@ -69,8 +69,12 @@ local function resolveTargetAtReticle(): Model?
 			local candidate = TargetDetector.GetCandidateForModel(current, camera, "SCAN")
 			if candidate then
 				local targetOffset = candidate.focusPart.Position - camera.CFrame.Position
-				if targetOffset.Magnitude > 0
-					and camera.CFrame.LookVector:Dot(targetOffset.Unit) >= MIN_RETICLE_ALIGNMENT_DOT then
+				if ScanValidation.IsWithinRange(targetOffset.Magnitude, MAX_RAY_DISTANCE)
+					and targetOffset.Magnitude > 0
+					and ScanValidation.IsWithinCone(
+						camera.CFrame.LookVector:Dot(targetOffset.Unit),
+						SCAN_FOV_HALF_ANGLE_DEGREES
+					) then
 					return candidate.model
 				end
 			end
