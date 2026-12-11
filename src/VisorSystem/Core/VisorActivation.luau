@@ -289,7 +289,7 @@ function VisorActivation.PlayEnter(_self: any?): ()
 	end)
 
 	local gen = sequenceGeneration
-	local co = task.spawn(function()
+	local co = task.defer(function()
 		local ok, err = xpcall(function()
 			runEnterFlashSequence(frame, gen)
 		end, debug.traceback)
