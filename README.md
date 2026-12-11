@@ -36,6 +36,6 @@ rather than assuming previous versions are the source of Truth.
 
 3.  Suggest feasible ideas before starting, No revisions will be made without approval.
 
-4. Separating evidence, official documents, repository facts, player reviews, and developer decisions must not be mixed together under any circumstances.
+4. Separated evidence, official documents, repository facts, player reviews, and developer decisions must not be mixed together under any circumstances.
 
-(These texts have been translated, so please excuse any awkwardness if they sound strange.)2
+(These texts have been translated, so please excuse any awkwardness if they sound strange.)
