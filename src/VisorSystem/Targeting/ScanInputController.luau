@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
+local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
 local TargetDetector = require(script.Parent:WaitForChild("TargetDetector"))
@@ -87,7 +88,8 @@ local function onScanAction(
 	inputState: Enum.UserInputState,
 	_inputObject: InputObject
 ): Enum.ContextActionResult
-	if not isStarted or not isEnabled or VisorShell.GetMode() ~= "SCAN" then
+	if not isStarted or not isEnabled or not VisorConfig.Capabilities.ScanAvailable
+		or VisorShell.GetMode() ~= "SCAN" then
 		return Enum.ContextActionResult.Pass
 	end
 
@@ -160,8 +162,8 @@ function ScanInputController.SetEnabled(enabled: boolean): ()
 		return
 	end
 
-	isEnabled = enabled
-	if enabled then
+	isEnabled = enabled and VisorConfig.Capabilities.ScanAvailable
+	if isEnabled then
 		if VisorShell.GetMode() == "SCAN" then
 			bindAction()
 		end

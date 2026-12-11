@@ -43,6 +43,9 @@ Shell: {
 StartVisible: boolean,
 DefaultModeName: string,
 },
+Capabilities: {
+ScanAvailable: boolean,
+},
 }
 
 local VisorConfig: VisorConfigTable = {
@@ -87,7 +90,11 @@ VisorScope = "Visor",
 },
 Shell = {
 StartVisible = false,
-DefaultModeName = "SCAN",
+DefaultModeName = "SCAN",,
+Capabilities = {
+	-- Disable for games where SCAN is not supported.
+	ScanAvailable = true,
+}
 },
 }
 
