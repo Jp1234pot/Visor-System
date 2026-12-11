@@ -31,9 +31,18 @@ During SCAN, a target must remain discovered, eligible, within acquisition range
 
 ## Research references
 
-- [Official Nintendo Metroid Prime manual](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/GCN_Metroid_Prime?_a=DATC1RAAZAA0)
-- [Official Nintendo Metroid Prime Trilogy manual](https://m1.nintendo.net/docvc/RVL/EUR/R3MP/R3MP_E.pdf)
+These references inform design research. They are not Roblox API documentation or proof that this implementation reproduces the original game's internals.
+
+**Official Nintendo manuals**
+- [Metroid Prime manual (Nintendo GameCube)](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/GCN_Metroid_Prime?_a=DATC1RAAZAA0)
+- [Metroid Prime Trilogy manual (Nintendo Wii)](https://m1.nintendo.net/docvc/RVL/EUR/R3MP/R3MP_E.pdf)
+
+**Additional historical/developer reference**
 - [Metroid development stories](https://threewave.com/metroid-stories), a developer-story archive rather than formal API documentation.
+
+The original research references are retained for traceability:
+- [Metroid Prime manual archive](https://www.gamesdatabase.org/Media/SYSTEM/Nintendo_GameCube/manual/Formated/Metroid_Prime_-_2002_-_Nintendo.pdf)
+- [Metroid Prime Trilogy manual archive](https://metroiddatabase.com/old_site/mp3/mpt_manual.pdf)
 
 ## Validation
 
@@ -41,7 +50,11 @@ GitHub Actions parses every Luau source file and runs the repository's standalon
 
 ## Development rules
 
-- Treat the repository as the implementation source of truth.
-- Keep external references, repository facts, and design decisions distinct.
-- Work on feature branches. Do not revise `main` directly.
-- Keep all new and modified Luau source under `--!strict`.
+The following workflow rules are retained from the original project README:
+
+1. Before presenting a project, conduct a search for relevant information, especially reviewing official documents, related archives, and community discussions. Gathering this information will be beneficial for development.
+2. The repository comes first; constantly monitor the files for accuracy, rather than assuming previous versions are the source of truth.
+3. Suggest feasible ideas before starting. No revisions will be made without approval.
+4. Keep evidence, official documents, repository facts, player reviews, and developer decisions separate. Do not mix them together.
+
+The original note about translation is retained in spirit: wording may be revised for clarity, but the workflow requirements above are preserved.
