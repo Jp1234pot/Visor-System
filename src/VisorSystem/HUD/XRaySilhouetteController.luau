@@ -22,22 +22,17 @@ local OUTLINE_COLOR = Color3.fromRGB(150, 225, 250)
 local FILL_TRANSPARENCY = 0.88
 local OUTLINE_TRANSPARENCY = 0.08
 
-type SilhouetteRecord = {
-	highlight: Highlight,
-	distanceStuds: number,
-}
-
-local silhouettes: { [Model]: SilhouetteRecord } = {}
+local silhouettes: { [Model]: Highlight } = {}
 local isStarted = false
 local isPresentationActive = false
 local isXRayMode = false
 
 local function destroySilhouette(model: Model): ()
-	local record = silhouettes[model]
+	local highlight = silhouettes[model]
 	silhouettes[model] = nil
-	if record then
+	if highlight then
 		pcall(function()
-			record.highlight:Destroy()
+			highlight:Destroy()
 		end)
 	end
 end
@@ -52,7 +47,7 @@ local function clearSilhouettes(): ()
 	end
 end
 
-local function createSilhouette(model: Model, distanceStuds: number): Highlight
+local function createSilhouette(model: Model): Highlight
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "VisorXRaySilhouette"
 	highlight.Adornee = model
@@ -65,10 +60,7 @@ local function createSilhouette(model: Model, distanceStuds: number): Highlight
 	highlight.Parent = model
 
 	LifecycleManager.TrackInstance(highlight, SCOPE)
-	silhouettes[model] = {
-		highlight = highlight,
-		distanceStuds = distanceStuds,
-	}
+	silhouettes[model] = highlight
 	return highlight
 end
 
@@ -93,7 +85,7 @@ local function collectDesiredModels(): { [Model]: number }
 end
 
 local function updateSilhouettes(): ()
-	local desired = if isStarted and isPresentationActive and isXRayMode
+	local desired: { [Model]: number } = if isStarted and isPresentationActive and isXRayMode
 		then collectDesiredModels()
 		else {}
 
@@ -119,11 +111,9 @@ local function updateSilhouettes(): ()
 
 	for model, distanceStuds in pairs(selected) do
 		local existing = silhouettes[model]
-		if not existing or existing.highlight.Parent ~= model then
+		if not existing or existing.Parent ~= model then
 			destroySilhouette(model)
-			createSilhouette(model, distanceStuds)
-		else
-			existing.distanceStuds = distanceStuds
+			createSilhouette(model)
 		end
 	end
 
