@@ -3,6 +3,7 @@
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
+local VisorRules = require(SharedFolder:WaitForChild("VisorRules"))
 local VisorPresentationManager = require(script.Parent:WaitForChild("VisorPresentationManager"))
 
 export type ScanModeName = VisorTypes.ScanMode
@@ -16,13 +17,10 @@ local VALID_MODES: { [string]: ScanModeName } = {
 
 local function resolveDefaultMode(): ScanModeName
 	local shellCfg = (VisorConfig :: any).Shell
-	if type(shellCfg) == "table" then
-		local configured = VALID_MODES[shellCfg.DefaultModeName]
-		if configured then
-			return configured
-		end
-	end
-	return "SCAN"
+	local configured = if type(shellCfg) == "table" and type(shellCfg.DefaultModeName) == "string"
+		then shellCfg.DefaultModeName
+		else "SCAN"
+	return VisorRules.ResolveDefaultMode(configured, VisorConfig.Capabilities.ScanAvailable) :: ScanModeName
 end
 
 local VisorShell = {}
@@ -135,13 +133,21 @@ function VisorShell.OnModeChanged(_selfOrListener: any, maybeListener: any?): ()
 	end
 end
 
+function VisorShell.IsModeAvailable(modeName: string): boolean
+	return VisorShell.GetModeAvailability(modeName) == "AVAILABLE"
+end
+
+function VisorShell.GetModeAvailability(modeName: string): string
+	if not normalizeMode(modeName) then return "UNAVAILABLE" end
+	return VisorRules.GetModeAvailability(modeName, VisorConfig.Capabilities.ScanAvailable)
+end
+
 function VisorShell.SetMode(_selfOrMode: any, maybeMode: any): boolean
 	local rawMode = if type(_selfOrMode) == "string" then _selfOrMode else maybeMode
 	local resolvedMode = normalizeMode(rawMode)
-	if not resolvedMode then
-		return false
-	end
-
+	if not resolvedMode then return false end
+	local acceptedMode, accepted = VisorRules.ResolveModeTransition(currentMode, resolvedMode, VisorConfig.Capabilities.ScanAvailable)
+	if not accepted or acceptedMode ~= resolvedMode then return false end
 	local previousMode = currentMode
 	if resolvedMode == previousMode then
 		return true

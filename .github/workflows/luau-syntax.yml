@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/scan-coordination-foundation
+      - feature/thermal-xray-visuals
   pull_request:
   workflow_dispatch:
 
@@ -47,6 +48,7 @@ jobs:
         run: >
           cmake --build .tools/luau-build
           --target Luau.Compile.CLI
+          --target Luau.Repl.CLI
           --config Release
           --parallel 2
 
@@ -72,3 +74,6 @@ jobs:
             exit 1
           fi
           printf 'Parsed %s Luau files successfully.\n' "$count"
+          luau=".tools/luau-build/luau"
+          test -x "$luau"
+          "$luau" "$VISOR_SOURCE_ROOT/tests/run.luau"
