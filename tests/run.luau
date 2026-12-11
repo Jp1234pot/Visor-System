@@ -1,5 +1,9 @@
 --!strict
-local suites = { require("./VisorRules.spec"), require("./VisualOwnershipRegistry.spec") }
+local suites = {
+	require("./VisorRules.spec"),
+	require("./VisualOwnershipRegistry.spec"),
+	require("./ScanValidation.spec"),
+}
 for index, runSuite in ipairs(suites) do
 	assert(type(runSuite) == "function", "invalid suite")
 	runSuite()
