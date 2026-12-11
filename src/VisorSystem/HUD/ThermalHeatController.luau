@@ -1,5 +1,7 @@
 --!strict
 
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
 local VisorSystemFolder = script.Parent.Parent
@@ -8,6 +10,8 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 local CoreFolder = VisorSystemFolder:WaitForChild("Core")
 
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
+local VisorRules = require(SharedFolder:WaitForChild("VisorRules"))
+local VisualOwnershipRegistry = require(SharedFolder:WaitForChild("VisualOwnershipRegistry"))
 local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetDetector = require(TargetingFolder:WaitForChild("TargetDetector"))
@@ -16,155 +20,388 @@ local ModeEligibilityFilter = require(TargetingFolder:WaitForChild("ModeEligibil
 local ThermalHeatController = {}
 
 local SCOPE = VisorConfig.Lifecycle.VisorScope
+local OWNER = "THERMAL"
 local MAX_HEAT_HIGHLIGHTS = 24
-local FILL_COLOR = Color3.fromRGB(255, 145, 32)
-local OUTLINE_COLOR = Color3.fromRGB(255, 224, 86)
-local FILL_TRANSPARENCY = 0.24
-local OUTLINE_TRANSPARENCY = 0.02
+local MAX_PART_OVERRIDES_PER_TARGET = 16
+local MAX_HOTSPOT_OVERLAYS_PER_TARGET = 8
+local MAX_WASHOUT_ZONES = 32
+local REFRESH_INTERVAL = 0.25
+local DEFAULT_HEAT = 0.72
 
-local highlights: { [Model]: Highlight } = {}
+local COLD_COLOR = Color3.fromRGB(34, 25, 104)
+local WARM_COLOR = Color3.fromRGB(255, 112, 24)
+local HOT_COLOR = Color3.fromRGB(255, 246, 224)
+local OUTLINE_MIX = 0.36
+
+local ownership = VisualOwnershipRegistry.new()
+local activeHighlights: { [Model]: Highlight } = {}
+local highlightPool: { Highlight } = {}
+local modelWatchers: { [Model]: { RBXScriptConnection } } = {}
 local isStarted = false
 local isPresentationActive = false
 local isThermalMode = false
+local refreshAccumulator = 0
+local colorCorrection: ColorCorrectionEffect? = nil
+local bloom: BloomEffect? = nil
 
 type HeatCandidate = {
 	model: Model,
 	distanceStuds: number,
 }
 
-local function destroyHighlight(model: Model): ()
-	local highlight = highlights[model]
-	highlights[model] = nil
-	if highlight then
-		pcall(function()
-			highlight:Destroy()
-		end)
+local function heatColor(value: any): Color3
+	local segment, alpha = VisorRules.GetHeatRampPosition(value)
+	if segment == "COLD_TO_WARM" then
+		return COLD_COLOR:Lerp(WARM_COLOR, alpha)
+	end
+	return WARM_COLOR:Lerp(HOT_COLOR, alpha)
+end
+
+local function isActive(): boolean
+	return isStarted and isPresentationActive and isThermalMode
+end
+
+local function ensureEffects(): ()
+	if not colorCorrection or colorCorrection.Parent == nil then
+		local effect = Instance.new("ColorCorrectionEffect")
+		effect.Name = "VisorThermalColorCorrection"
+		effect.Brightness = -0.16
+		effect.Contrast = 0.18
+		effect.Saturation = -0.62
+		effect.TintColor = Color3.fromRGB(150, 132, 224)
+		effect.Enabled = false
+		effect.Parent = Lighting
+		colorCorrection = effect
+		LifecycleManager.TrackInstance(effect, SCOPE)
+	end
+	if not bloom or bloom.Parent == nil then
+		local effect = Instance.new("BloomEffect")
+		effect.Name = "VisorThermalWashout"
+		effect.Intensity = 0
+		effect.Size = 28
+		effect.Threshold = 1.15
+		effect.Enabled = false
+		effect.Parent = Lighting
+		bloom = effect
+		LifecycleManager.TrackInstance(effect, SCOPE)
 	end
 end
 
-local function createHighlight(model: Model): Highlight
-	local highlight = Instance.new("Highlight")
-	highlight.Name = "VisorThermalHeatHighlight"
+local function zonePosition(zone: Instance): Vector3?
+	if zone:IsA("BasePart") then
+		return zone.Position
+	end
+	if zone:IsA("Model") then
+		local ok, pivot = pcall(function()
+			return zone:GetPivot()
+		end)
+		if ok then
+			return pivot.Position
+		end
+	end
+	return nil
+end
+
+local function resolveWashoutLevel(): number
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return 0
+	end
+
+	local highestLevel = 0
+	local examined = 0
+	for _, zone in ipairs(CollectionService:GetTagged("ThermalWashoutZone")) do
+		examined += 1
+		if examined > MAX_WASHOUT_ZONES then
+			break
+		end
+		if zone:IsDescendantOf(Workspace) then
+			local position = zonePosition(zone)
+			local radiusValue = zone:GetAttribute("WashoutRadius")
+			local radius = if type(radiusValue) == "number" and radiusValue > 0
+				then math.clamp(radiusValue, 1, 300)
+				else 80
+			if position and (position - camera.CFrame.Position).Magnitude <= radius then
+				local level = zone:GetAttribute("WashoutLevel")
+				if level == "SEVERE" then
+					return 2
+				elseif level == "MODERATE" then
+					highestLevel = math.max(highestLevel, 1)
+				end
+			end
+		end
+	end
+	return highestLevel
+end
+
+local function syncEffects(): ()
+	ensureEffects()
+	local correction = colorCorrection
+	local bloomEffect = bloom
+	if not correction or not bloomEffect then
+		return
+	end
+
+	local active = isActive()
+	correction.Enabled = active
+	bloomEffect.Enabled = active
+	if not active then
+		bloomEffect.Intensity = 0
+		correction.Brightness = -0.16
+		correction.Contrast = 0.18
+		return
+	end
+
+	local washout = resolveWashoutLevel()
+	if washout == 2 then
+		correction.Brightness = 0.22
+		correction.Contrast = -0.24
+		bloomEffect.Intensity = 0.72
+	elseif washout == 1 then
+		correction.Brightness = 0.06
+		correction.Contrast = -0.08
+		bloomEffect.Intensity = 0.28
+	else
+		correction.Brightness = -0.16
+		correction.Contrast = 0.18
+		bloomEffect.Intensity = 0
+	end
+end
+
+local function acquireHighlight(model: Model): Highlight?
+	local highlight = table.remove(highlightPool)
+	if not highlight and #highlightPool + (function()
+		local count = 0
+		for _ in pairs(activeHighlights) do count += 1 end
+		return count
+	end)() < MAX_HEAT_HIGHLIGHTS then
+		highlight = Instance.new("Highlight")
+		highlight.Name = "VisorThermalHeatHighlight"
+		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+		highlight.FillTransparency = 0.86
+		highlight.OutlineTransparency = 0.04
+		highlight.Parent = Workspace
+		LifecycleManager.TrackInstance(highlight, SCOPE)
+	end
+	if not highlight then
+		return nil
+	end
 	highlight.Adornee = model
-	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.FillColor = FILL_COLOR
-	highlight.OutlineColor = OUTLINE_COLOR
-	highlight.FillTransparency = FILL_TRANSPARENCY
-	highlight.OutlineTransparency = OUTLINE_TRANSPARENCY
 	highlight.Enabled = true
-	highlight.Parent = model
-	LifecycleManager.TrackInstance(highlight, SCOPE)
-	highlights[model] = highlight
+	activeHighlights[model] = highlight
 	return highlight
+end
+
+local function releaseHighlight(model: Model): ()
+	local highlight = activeHighlights[model]
+	activeHighlights[model] = nil
+	if highlight then
+		highlight.Adornee = nil
+		highlight.Enabled = false
+		table.insert(highlightPool, highlight)
+	end
 end
 
 local function clearHighlights(): ()
 	local models: { Model } = {}
-	for model in pairs(highlights) do
-		table.insert(models, model)
-	end
-	for _, model in ipairs(models) do
-		destroyHighlight(model)
+	for model in pairs(activeHighlights) do table.insert(models, model) end
+	for _, model in ipairs(models) do releaseHighlight(model) end
+end
+
+local function disconnectModelWatcher(model: Model): ()
+	local connections = modelWatchers[model]
+	modelWatchers[model] = nil
+	if connections then
+		for _, connection in ipairs(connections) do connection:Disconnect() end
 	end
 end
 
-local function collectDesiredModels(): { [Model]: boolean }
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return {}
+local function watchModel(model: Model): ()
+	if modelWatchers[model] then return end
+	local connections: { RBXScriptConnection } = {}
+	for _, attributeName in ipairs({ "Spectral", "HasHeatSignature", "HeatLevel" }) do
+		table.insert(connections, model:GetAttributeChangedSignal(attributeName):Connect(function()
+			refreshAccumulator = REFRESH_INTERVAL
+			if isStarted then
+				-- Spectral changes immediately revoke Thermal ownership; no frame wait.
+				local spectral = model:GetAttribute("Spectral") == true
+				if spectral then
+					ownership:ReleaseOwner(OWNER)
+					clearHighlights()
+				end
+				refreshAccumulator = REFRESH_INTERVAL
+			end
+		end))
 	end
+	modelWatchers[model] = connections
+end
 
-	local eligible: { HeatCandidate } = {}
+local function heatForPart(model: Model, part: BasePart, modelHeat: number): number
+	local partHeat = part:GetAttribute("HeatLevel")
+	local baseHeat = if type(partHeat) == "number"
+		then VisorRules.ClampUnit(partHeat, modelHeat)
+		else modelHeat
+	local weight = part:GetAttribute("HeatWeight")
+	local safeWeight = if type(weight) == "number"
+		then VisorRules.ClampUnit(weight, 1)
+		else 1
+	return VisorRules.ClampUnit(baseHeat * safeWeight, baseHeat)
+end
+
+local function applyPartVisuals(model: Model): ()
+	local rawHeat = model:GetAttribute("HeatLevel")
+	local modelHeat = VisorRules.ClampUnit(rawHeat, DEFAULT_HEAT)
+	local partCount = 0
+	local overlayCount = 0
+
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") and partCount < MAX_PART_OVERRIDES_PER_TARGET then
+			partCount += 1
+			local part = descendant
+			local partHeat = heatForPart(model, part, modelHeat)
+			local tint = heatColor(partHeat)
+			ownership:Set(part, "Color", OWNER, tint)
+
+			local surface = part:FindFirstChildOfClass("SurfaceAppearance")
+			if surface then
+				local okStrength, originalStrength = pcall(function()
+					return surface.EmissiveStrength
+				end)
+				if okStrength and type(originalStrength) == "number" and originalStrength > 0 then
+					ownership:Set(surface, "EmissiveTint", OWNER, tint)
+					ownership:Set(surface, "EmissiveStrength", OWNER, math.clamp(originalStrength * (0.65 + partHeat * 0.85), 0, 8))
+				end
+			end
+
+			for _, overlay in ipairs(part:GetChildren()) do
+				if overlayCount >= MAX_HOTSPOT_OVERLAYS_PER_TARGET then break end
+				if (overlay:IsA("Decal") or overlay:IsA("Texture"))
+					and CollectionService:HasTag(overlay, "ThermalHotspotOverlay") then
+					overlayCount += 1
+					ownership:Set(overlay, "Color3", OWNER, tint)
+					ownership:Set(overlay, "Transparency", OWNER, 1 - partHeat * 0.82)
+				end
+			end
+		end
+	end
+end
+
+local function syncWatchers(candidates: { HeatCandidate }): ()
+	local desired: { [Model]: boolean } = {}
+	for _, candidate in ipairs(candidates) do desired[candidate.model] = true end
+	for model in pairs(desired) do watchModel(model) end
+	local stale: { Model } = {}
+	for model in pairs(modelWatchers) do
+		if not desired[model] then table.insert(stale, model) end
+	end
+	for _, model in ipairs(stale) do disconnectModelWatcher(model) end
+end
+
+local function collectCandidates(): { HeatCandidate }
+	local camera = Workspace.CurrentCamera
+	if not camera then return {} end
+	local result: { HeatCandidate } = {}
 	for _, candidate in ipairs(TargetDetector.GetAllCandidates(camera)) do
 		if ModeEligibilityFilter.Evaluate(candidate, "THERMAL") == "ELIGIBLE" then
-			table.insert(eligible, {
-				model = candidate.model,
-				distanceStuds = candidate.distanceStuds,
-			})
+			table.insert(result, { model = candidate.model, distanceStuds = candidate.distanceStuds })
 		end
 	end
-
-	table.sort(eligible, function(a, b)
-		if a.distanceStuds == b.distanceStuds then
-			return a.model.Name < b.model.Name
-		end
+	table.sort(result, function(a, b)
+		if a.distanceStuds == b.distanceStuds then return a.model.Name < b.model.Name end
 		return a.distanceStuds < b.distanceStuds
 	end)
-
-	local desired: { [Model]: boolean } = {}
-	for index, candidate in ipairs(eligible) do
-		if index > MAX_HEAT_HIGHLIGHTS then
-			break
-		end
-		desired[candidate.model] = true
-	end
-
-	return desired
+	return result
 end
 
-local function updateHighlights(): ()
-	local desired: { [Model]: boolean } = {}
-	if isStarted and isPresentationActive and isThermalMode then
-		desired = collectDesiredModels()
-	end
+local function refresh(force: boolean?): ()
+	if not isStarted then return end
+	local candidates = collectCandidates()
+	syncWatchers(candidates)
 
-	for model in pairs(desired) do
-		local existing = highlights[model]
-		if not existing or existing.Parent ~= model then
-			destroyHighlight(model)
-			createHighlight(model)
+	local selected: { [Model]: boolean } = {}
+	if isActive() then
+		for index, candidate in ipairs(candidates) do
+			if index > MAX_HEAT_HIGHLIGHTS then break end
+			selected[candidate.model] = true
 		end
 	end
 
-	local staleModels: { Model } = {}
-	for model in pairs(highlights) do
-		if desired[model] ~= true or not model:IsDescendantOf(Workspace) then
-			table.insert(staleModels, model)
+	for model in pairs(selected) do
+		local highlight = activeHighlights[model] or acquireHighlight(model)
+		if highlight then
+			local modelHeat = VisorRules.ClampUnit(model:GetAttribute("HeatLevel"), DEFAULT_HEAT)
+			highlight.FillColor = heatColor(modelHeat)
+			highlight.OutlineColor = heatColor(modelHeat):Lerp(Color3.new(1, 1, 1), OUTLINE_MIX)
+			applyPartVisuals(model)
 		end
 	end
-	for _, model in ipairs(staleModels) do
-		destroyHighlight(model)
+
+	local stale: { Model } = {}
+	for model in pairs(activeHighlights) do
+		if not selected[model] or not model:IsDescendantOf(Workspace) then table.insert(stale, model) end
 	end
+	for _, model in ipairs(stale) do
+		releaseHighlight(model)
+		for _, descendant in ipairs(model:GetDescendants()) do
+			ownership:ReleaseInstance(descendant, OWNER)
+		end
+	end
+
+	if not isActive() then
+		ownership:ReleaseOwner(OWNER)
+	end
+	syncEffects()
+	if force then refreshAccumulator = 0 end
 end
 
 function ThermalHeatController.Start(): boolean
-	if isStarted then
-		return false
-	end
+	if isStarted then return false end
 	isStarted = true
 	isThermalMode = VisorShell.GetMode() == "THERMAL"
-	updateHighlights()
+	refresh(true)
 	return true
 end
 
 function ThermalHeatController.SetPresentationActive(active: boolean): ()
 	isPresentationActive = active
-	updateHighlights()
+	refresh(true)
 end
 
-function ThermalHeatController.OnModeChanged(
-	newMode: string,
-	_previousMode: string
-): ()
+function ThermalHeatController.OnModeChanged(newMode: string, _previousMode: string): ()
 	isThermalMode = newMode == "THERMAL"
-	updateHighlights()
+	refresh(true)
 end
 
-function ThermalHeatController.Update(_deltaTime: number): ()
-	if isStarted and isPresentationActive and isThermalMode then
-		updateHighlights()
-	end
+function ThermalHeatController.Update(deltaTime: number): ()
+	if not isStarted then return end
+	refreshAccumulator += math.max(0, deltaTime)
+	if refreshAccumulator < REFRESH_INTERVAL then return end
+	refreshAccumulator = 0
+	refresh(false)
 end
 
 function ThermalHeatController.Stop(): ()
 	isPresentationActive = false
+	isThermalMode = false
+	ownership:ReleaseOwner(OWNER)
 	clearHighlights()
+	for model in pairs(modelWatchers) do disconnectModelWatcher(model) end
+	for _, highlight in ipairs(highlightPool) do
+		pcall(function() highlight:Destroy() end)
+	end
+	table.clear(highlightPool)
+	for _, highlight in pairs(activeHighlights) do
+		pcall(function() highlight:Destroy() end)
+	end
+	table.clear(activeHighlights)
+	if colorCorrection then colorCorrection:Destroy(); colorCorrection = nil end
+	if bloom then bloom:Destroy(); bloom = nil end
 end
 
 function ThermalHeatController.Destroy(): ()
 	ThermalHeatController.Stop()
 	isStarted = false
-	isThermalMode = false
+	refreshAccumulator = 0
 end
 
 return ThermalHeatController

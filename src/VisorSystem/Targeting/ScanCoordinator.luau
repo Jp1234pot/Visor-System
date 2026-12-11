@@ -5,7 +5,6 @@ local Workspace = game:GetService("Workspace")
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
 local Types = require(SharedFolder:WaitForChild("Types"))
 local VisorTypes = require(SharedFolder:WaitForChild("VisorTypes"))
-local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
 local VisorConfigs = require(SharedFolder:WaitForChild("VisorConfigs"))
 local SnapshotSerializer = require(SharedFolder:WaitForChild("SnapshotSerializer"))
 local VisorShell = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("VisorShell"))
@@ -195,7 +194,7 @@ function ScanCoordinator.BeginScan(model: Model): boolean
 		return false
 	end
 
-	if not VisorConfig.Capabilities.ScanAvailable or VisorShell.GetMode() ~= "SCAN" then
+	if VisorShell.GetMode() ~= "SCAN" then
 		return false
 	end
 
