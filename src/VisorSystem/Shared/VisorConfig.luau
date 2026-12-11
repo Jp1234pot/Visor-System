@@ -90,11 +90,11 @@ VisorScope = "Visor",
 },
 Shell = {
 StartVisible = false,
-DefaultModeName = "SCAN",,
+DefaultModeName = "SCAN",
+},
 Capabilities = {
 	-- Disable for games where SCAN is not supported.
 	ScanAvailable = true,
-}
 },
 }
 
