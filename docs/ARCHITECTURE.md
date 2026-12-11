@@ -545,7 +545,7 @@ Current runtime implementation of cursor guidance:
 
 The current guidance implementation includes capped on-screen brackets and off-screen edge arrows. Marker pools are reused rather than recreated on each update. The current target-lock display remains a separate legacy presentation path; it must not be treated as the scan cursor or as proof that a scan has begun.
 
-Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator provides the deliberate scan-request lifecycle only for SCAN, with ScanInputController handling explicit hold input and center-reticle target resolution. A full scan-result detail interface, distinct X-RAY and THERMAL visual-analysis controllers, and SessionCodex-backed session history remain future work.
+Changing the active mode causes the guidance query to use the new mode's eligibility rule on its next update. ScanCoordinator provides the deliberate scan-request lifecycle only for SCAN, with ScanInputController handling explicit hold input and center-reticle target resolution. A full scan-result detail interface and SessionCodex-backed session history remain future work. Initial X-RAY and THERMAL visual controllers are present, while their broader mode-specific analysis remains incomplete.
 
 Scanning must not disable player movement or camera control. Cursor guidance must not move the camera. Any explicitly enabled camera-follow behavior must remain a separate, opt-in feature.
 
@@ -660,13 +660,13 @@ These approvals do not establish runtime correctness, integration correctness, o
 
 Scanning foundation
 
-The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
+The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer. TargetDetector resolves tagged descendants to one preferred focus part per Model and returns each Model once per candidate snapshot.
 
 This implementation includes DataAvailabilityController, ScanCoordinator, ScanInputController, and EncounterRecordStore. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
 
 XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. XRaySilhouetteController adds passive silhouettes for up to twelve nearest discovered candidates with explicit XRayEligible=true, using client-side Highlight instances with AlwaysOnTop depth. XRayEncounterController displays up to four nearest currently discovered X-RAY-eligible candidates that match session encounter records. It presents stored health explicitly as a time-stamped “HEALTH AT SCAN” observation. Neither controller selects a target, drives the central pip, or implies acquisition/lock. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level checks cover eligibility, bounded selection, cleanup, and bootstrap integration.
 
-ThermalVisualController adds a stationary triangular frame in StaticFrame and a separate inner hexagonal/tri-prong motif in DynamicReticle. ThermalHeatController separately highlights discovered candidate Models with an explicit HasHeatSignature=true attribute using client-side Highlight instances. It does not measure temperature or infer heat signatures. Both controllers are started, mode-dispatched, presentation-gated, updated, and destroyed by SystemBootstrap. Source-level integration checks cover their module loading, mode gating, presentation state, heat-highlight ownership, and all three cleanup paths. Roblox Studio visual/runtime validation and Luau strict typechecking remain outstanding.
+ThermalVisualController adds a stationary triangular frame in StaticFrame and a separate inner hexagonal/tri-prong motif in DynamicReticle. ThermalHeatController separately highlights up to 24 nearest discovered candidates within the shared acquisition range when they are explicitly THERMAL-eligible through HasHeatSignature=true, using client-side Highlight instances. It does not measure temperature or infer heat signatures. Both controllers are started, mode-dispatched, presentation-gated, updated, and destroyed by SystemBootstrap. Source-level integration checks cover their module loading, mode gating, presentation state, heat-highlight ownership, and all three cleanup paths. Roblox Studio visual/runtime validation and Luau strict typechecking remain outstanding.
 
 ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. After successful archival, EncounterRecordStore creates or updates a session-local encounter record only when the candidate has a merge-safe explicit or registered identity. Tentative spatial and unresolved identities are not merged. XRayEncounterController presents matching records for currently discovered X-RAY-eligible candidates, without primary-target selection. Health remains labelled as an observation from scan time, not current health. The current base scan result is still the latest archived result held by ScanCoordinator; this foundation does not yet provide a multi-record SessionCodex.
 
@@ -687,6 +687,9 @@ Repository source remains the authority for implementation status. Static source
 ---
 
 16. Maintenance
+
+The GitHub Actions Luau syntax workflow builds the official Luau compiler and runs parse-only validation against every `.luau` file under `src/`. It does not provide Roblox engine globals, perform strict type analysis, or execute modules in Roblox Studio.
+
 
 This document describes the intended architecture and the reviewed Stage 1 foundation.
 

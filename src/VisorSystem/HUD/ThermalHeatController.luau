@@ -1,6 +1,5 @@
 --!strict
 
-local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local VisorSystemFolder = script.Parent.Parent
@@ -9,13 +8,14 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 local CoreFolder = VisorSystemFolder:WaitForChild("Core")
 
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
-local CandidateDiscoveryService = require(TargetingFolder:WaitForChild("CandidateDiscoveryService"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
-local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
+local TargetDetector = require(TargetingFolder:WaitForChild("TargetDetector"))
+local ModeEligibilityFilter = require(TargetingFolder:WaitForChild("ModeEligibilityFilter"))
 
 local ThermalHeatController = {}
 
 local SCOPE = VisorConfig.Lifecycle.VisorScope
+local MAX_HEAT_HIGHLIGHTS = 24
 local FILL_COLOR = Color3.fromRGB(255, 145, 32)
 local OUTLINE_COLOR = Color3.fromRGB(255, 224, 86)
 local FILL_TRANSPARENCY = 0.24
@@ -26,25 +26,10 @@ local isStarted = false
 local isPresentationActive = false
 local isThermalMode = false
 
-local function resolveModel(candidate: Instance): Model?
-	if candidate:IsA("Model") then
-		return candidate
-	end
-	return candidate:FindFirstAncestorOfClass("Model")
-end
-
-local function isLocalCharacter(model: Model): boolean
-	local player = Players.LocalPlayer
-	local character = if player then player.Character else nil
-	return character ~= nil and (model == character or model:IsDescendantOf(character))
-end
-
-local function hasHeatSignature(model: Model): boolean
-	local ok, value = pcall(function()
-		return model:GetAttribute("HasHeatSignature")
-	end)
-	return ok and value == true
-end
+type HeatCandidate = {
+	model: Model,
+	distanceStuds: number,
+}
 
 local function destroyHighlight(model: Model): ()
 	local highlight = highlights[model]
@@ -82,19 +67,44 @@ local function clearHighlights(): ()
 	end
 end
 
+local function collectDesiredModels(): { [Model]: boolean }
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return {}
+	end
+
+	local eligible: { HeatCandidate } = {}
+	for _, candidate in ipairs(TargetDetector.GetAllCandidates(camera)) do
+		if ModeEligibilityFilter.Evaluate(candidate, "THERMAL") == "ELIGIBLE" then
+			table.insert(eligible, {
+				model = candidate.model,
+				distanceStuds = candidate.distanceStuds,
+			})
+		end
+	end
+
+	table.sort(eligible, function(a, b)
+		if a.distanceStuds == b.distanceStuds then
+			return a.model.Name < b.model.Name
+		end
+		return a.distanceStuds < b.distanceStuds
+	end)
+
+	local desired: { [Model]: boolean } = {}
+	for index, candidate in ipairs(eligible) do
+		if index > MAX_HEAT_HIGHLIGHTS then
+			break
+		end
+		desired[candidate.model] = true
+	end
+
+	return desired
+end
+
 local function updateHighlights(): ()
 	local desired: { [Model]: boolean } = {}
-
 	if isStarted and isPresentationActive and isThermalMode then
-		for _, candidate in ipairs(CandidateDiscoveryService.GetCandidates()) do
-			local model = resolveModel(candidate)
-			if model
-				and model:IsDescendantOf(Workspace)
-				and not isLocalCharacter(model)
-				and hasHeatSignature(model) then
-				desired[model] = true
-			end
-		end
+		desired = collectDesiredModels()
 	end
 
 	for model in pairs(desired) do
@@ -107,7 +117,7 @@ local function updateHighlights(): ()
 
 	local staleModels: { Model } = {}
 	for model in pairs(highlights) do
-		if not desired[model] then
+		if desired[model] ~= true or not model:IsDescendantOf(Workspace) then
 			table.insert(staleModels, model)
 		end
 	end
@@ -117,8 +127,11 @@ local function updateHighlights(): ()
 end
 
 function ThermalHeatController.Start(): boolean
+	if isStarted then
+		return false
+	end
 	isStarted = true
-	isThermalMode = VisorShell.GetMode() == "THERMAL"
+	isThermalMode = false
 	updateHighlights()
 	return true
 end

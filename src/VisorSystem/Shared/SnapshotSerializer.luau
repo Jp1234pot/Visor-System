@@ -320,7 +320,7 @@ end
 
 local function resolveRootOutcome(outcome: NodeOutcome, flags: { hadSpecial: boolean }): VisorTypes.SnapshotValue
 	if outcome.kind == "NIL" then
-		-- why yo reading this shit? aint nothing here get yo unemployed ass outta here 
+		-- A nil root value has no serializable payload.
 		return nil
 	end
 

@@ -1,0 +1,56 @@
+name: Luau syntax
+
+on:
+  push:
+    branches:
+      - main
+      - feature/scan-coordination-foundation
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: Parse Luau source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Visor-System
+        uses: actions/checkout@v4
+
+      - name: Check out the official Luau compiler
+        uses: actions/checkout@v4
+        with:
+          repository: luau-lang/luau
+          ref: master
+          path: .tools/luau
+
+      - name: Configure Luau
+        run: >
+          cmake -S .tools/luau -B .tools/luau-build
+          -DCMAKE_BUILD_TYPE=Release
+          -DLUAU_BUILD_CLI=ON
+          -DLUAU_BUILD_TESTS=OFF
+
+      - name: Build Luau compiler
+        run: >
+          cmake --build .tools/luau-build
+          --target Luau.Compile.CLI
+          --config Release
+          --parallel 2
+
+      - name: Parse every Luau source file
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=".tools/luau-build/luau-compile"
+          test -x "$compiler"
+          count=0
+          while IFS= read -r -d '' file; do
+            printf 'Parsing %s\n' "$file"
+            "$compiler" --only-parse "$file" >/dev/null
+            count=$((count + 1))
+          done < <(find src -type f -name '*.luau' -print0)
+          test "$count" -gt 0
+          printf 'Parsed %s Luau files successfully.\n' "$count"

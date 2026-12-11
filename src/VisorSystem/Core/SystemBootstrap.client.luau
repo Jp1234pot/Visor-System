@@ -418,6 +418,13 @@ local function bindModeChangedCallback(modules: Stage1Modules): ()
 	end
 end
 
+local function updateModuleSafely(moduleName: string, updateFn: any, deltaTime: number): ()
+	local ok, err = pcall(updateFn, deltaTime)
+	if not ok then
+		warn(string.format("[VisorSystem] %s update failed: %s", moduleName, tostring(err)))
+	end
+end
+
 local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: number): ()
 	disconnectRuntimeUpdateLoop()
 	runtimeUpdateConnection = RunService.Heartbeat:Connect(function(deltaTime: number)
@@ -438,13 +445,13 @@ local function startRuntimeUpdateLoop(modules: Stage1Modules, expectedToken: num
 
 		local updateDeltaTime = runtimeUpdateAccumulator
 		runtimeUpdateAccumulator %= UPDATE_INTERVAL_SECONDS
-		modules.ScanCoordinator.Update(updateDeltaTime)
-		modules.ReticleController.Update(updateDeltaTime)
-		modules.XRayVisualController.Update(updateDeltaTime)
-		modules.XRaySilhouetteController.Update(updateDeltaTime)
-		modules.XRayEncounterController.Update(updateDeltaTime)
-		modules.ThermalVisualController.Update(updateDeltaTime)
-		modules.ThermalHeatController.Update(updateDeltaTime)
+		updateModuleSafely("ScanCoordinator", modules.ScanCoordinator.Update, updateDeltaTime)
+		updateModuleSafely("ReticleController", modules.ReticleController.Update, updateDeltaTime)
+		updateModuleSafely("XRayVisualController", modules.XRayVisualController.Update, updateDeltaTime)
+		updateModuleSafely("XRaySilhouetteController", modules.XRaySilhouetteController.Update, updateDeltaTime)
+		updateModuleSafely("XRayEncounterController", modules.XRayEncounterController.Update, updateDeltaTime)
+		updateModuleSafely("ThermalVisualController", modules.ThermalVisualController.Update, updateDeltaTime)
+		updateModuleSafely("ThermalHeatController", modules.ThermalHeatController.Update, updateDeltaTime)
 	end)
 	modules.LifecycleManager.TrackConnection(runtimeUpdateConnection, modules.VisorConfig.Lifecycle.BootstrapScope)
 end
