@@ -20,7 +20,8 @@ function ScanValidation.IsWithinCone(alignmentDot: number, halfAngleDegrees: num
 		or halfAngleDegrees == math.huge or halfAngleDegrees == -math.huge then
 		return false
 	end
-	if halfAngleDegrees < 0 or halfAngleDegrees > 180 then
+	if alignmentDot < -1 or alignmentDot > 1
+		or halfAngleDegrees < 0 or halfAngleDegrees > 180 then
 		return false
 	end
 
