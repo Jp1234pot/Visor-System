@@ -24,5 +24,7 @@ return function()
 	assert(not ScanValidation.IsWithinCone(1, -1), "negative cone angle")
 	assert(not ScanValidation.IsWithinCone(1, 181), "cone angle above 180 degrees")
 	assert(not ScanValidation.IsWithinCone(0 / 0, halfAngle), "NaN alignment")
+	assert(not ScanValidation.IsWithinCone(1.01, halfAngle), "alignment above valid dot-product range")
+	assert(not ScanValidation.IsWithinCone(-1.01, halfAngle), "alignment below valid dot-product range")
 	assert(not ScanValidation.IsWithinCone(1, 0 / 0), "NaN cone angle")
 end
