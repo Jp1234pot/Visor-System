@@ -225,6 +225,12 @@ local function watchModel(model: Model): ()
 			if refresh then refresh(true) end
 		end))
 	end
+	table.insert(connections, model.DescendantAdded:Connect(function()
+		if refresh then refresh(true) end
+	end))
+	table.insert(connections, model.DescendantRemoving:Connect(function(descendant: Instance)
+		ownership:ReleaseInstance(descendant, OWNER)
+	end))
 	modelWatchers[model] = connections
 end
 

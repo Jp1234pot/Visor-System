@@ -158,7 +158,7 @@ local function collectPenetrableParts(): { [BasePart]: boolean }
 				desired[part] = true
 				count += 1
 			end
-		elseif tagged:IsA("Model") then
+		elseif tagged:IsA("Model") and tagged:IsDescendantOf(Workspace) then
 			for _, descendant in ipairs(tagged:GetDescendants()) do
 				if descendant:IsA("BasePart") and descendant.Transparency < 1 then
 					desired[descendant] = true
@@ -224,14 +224,14 @@ refresh = function(force: boolean?): ()
 		end
 	end
 
-	for model in pairs(selected) do
-		if not silhouettes[model] then acquireHighlight(model) end
-	end
 	local stale: { Model } = {}
 	for model in pairs(silhouettes) do
 		if not selected[model] or not model:IsDescendantOf(Workspace) then table.insert(stale, model) end
 	end
 	for _, model in ipairs(stale) do releaseHighlight(model) end
+	for model in pairs(selected) do
+		if not silhouettes[model] then acquireHighlight(model) end
+	end
 
 	syncPenetrableSurfaces()
 	syncEffect()
