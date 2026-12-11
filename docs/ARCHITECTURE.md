@@ -75,11 +75,13 @@ StarterPlayer/
         │   ├── ReticleController.luau
         │   ├── XRayVisualController.luau
         │   ├── XRaySilhouetteController.luau
+        │   ├── XRayEncounterController.luau
         │   ├── ThermalVisualController.luau
         │   ├── ThermalHeatController.luau
         │   └── GuidanceMarkerRenderer.luau
         │
         └── Targeting/
+            ├── EncounterRecordStore.luau
             └── Targeting and scan modules
 The repository's "src/" directory may organize source files differently. The deployment hierarchy above describes the intended runtime placement, not necessarily the repository's directory structure.
 
@@ -447,7 +449,7 @@ The mode cues are:
 
 Each visor remains a complete experience rather than a simple display filter. SCAN follows the deliberate information-acquisition pattern: a scan reticle identifies eligible targets, the player deliberately initiates and holds the scan action, feedback communicates analysis progress, and completed information can be retained in session records. X-RAY emphasizes selective visibility of concealed or occluded targets and features. THERMAL emphasizes temperature differences, heat signatures, and abnormal thermal regions. These capabilities describe intended behavior; they are not claims that every rendering or input feature is already implemented.
 
-The current X-RAY presentation implementation is an initial central-reticle foundation: stationary circular rings and tick marks, plus a bounded scanning pip that moves independently of camera movement. Candidate tracking, target silhouettes, occlusion-aware rendering, and target-specific information panels remain separate future work. The reticle does not imply that a target has been acquired.
+The current X-RAY presentation includes stationary circular rings and tick marks, a bounded scanning pip that moves independently of camera movement, and passive silhouettes for explicitly eligible discovered candidates. XRayEncounterController displays session encounter information only when a currently discovered X-RAY-eligible candidate has a matching merge-safe encounter record. The panel does not select a primary target, acquire a target, or imply a lock.
 
 The current THERMAL presentation foundation uses a stationary triangular frame in the shared StaticFrame layer and a separate inner hexagonal/tri-prong motif in DynamicReticle. It has no wandering pip and does not move with camera motion. ThermalHeatController separately creates client-side Highlight instances for discovered candidate Models whose HasHeatSignature attribute is explicitly true. Those highlights use an occluded depth mode and warm fill/outline colors. The controller does not infer heat from appearance, measure temperature, assign distance-based intensity tiers, or reveal untagged heat sources. The current boolean attribute is a registered heat-signature marker, not a temperature measurement.
 
@@ -460,6 +462,22 @@ Mode eligibility is evaluated separately. A candidate may remain discoverable wh
 The ScanCoordinator accepts a deliberately supplied Model through BeginScan(), and only while SCAN is the active visor mode. ScanInputController supplies the player-facing path: while the visor presentation is active and SCAN is selected, the player holds E on keyboard, R2 on a gamepad, or the generated touch SCAN button. The controller raycasts from the center reticle at input begin, resolves the hit against the discovered candidate set, and requests a scan only when that exact model is SCAN-eligible. Cursor guidance and legacy target locking do not select the scan target. Releasing the input before completion cancels the scan. During analysis, ScanCoordinator validates the existing candidate's workspace membership, focus-part membership, range, and SCAN eligibility without repeating full candidate discovery or descendant searches. Its states are STANDBY, TARGET ACQUIRED, ANALYZING, and ARCHIVED. Leaving SCAN, losing the target, or leaving the active visor presentation cancels an in-progress scan. Reticle status text reports acquisition, analysis progress, completion, or cancellation.
 
 The base scan result is separate from Client Intelligence. On completion, ScanCoordinator serializes the baseline SCAN observations, then calls DataAvailabilityController.Collect() for optional enrichment. The archived record keeps the baseline under baseScanRecord and the availability-labelled Client Intelligence record under a separate clientIntelligence field. If enrichment collection fails, the baseline result is still archived and the enrichment status is recorded as COLLECTION_FAILED. Each collected field is labelled AVAILABLE, UNAVAILABLE, or UNKNOWN. Client Intelligence is not a prerequisite for scan-state progression, and X-RAY or THERMAL analysis does not depend on ScanCoordinator. Missing properties are not converted into false values.
+
+
+
+Completed SCAN encounter records
+
+A session encounter record is created only after ScanCoordinator successfully archives a completed SCAN. Beginning a scan, acquiring a candidate, partial analysis, or a canceled scan does not create an encounter record.
+
+EncounterRecordStore accepts only merge-safe identity keys produced from explicit identity attributes or registered identity keys. Tentative spatial identity and unresolved identity are rejected. Display names are descriptive fields and are never used as identity keys.
+
+Records are held in client memory for the current session. They are not written to DataStoreService, replicated to a server, or retained after the client session ends. The store is bounded to 128 records and evicts the oldest record when full. Repeated completed scans of the same merge-safe identity update its latest observation and increment its scan count.
+
+Each record retains its first and latest observation timestamps, display name, identity source, scan count, and latest SCAN observation. Health, maximum health, humanoid presence, alive state, and player/NPC classification retain explicit availability states. A health value is labelled as observed at scan time. It is not refreshed while the target is absent and must not be presented as current health.
+
+XRayEncounterController lists up to four nearest currently discovered X-RAY-eligible candidates that have matching encounter records. It does not show records for targets that are not currently discovered, does not use display-name matching, and does not select or lock a target. The panel labels health as “HEALTH AT SCAN” and includes the age of that observation. Unavailable and unknown health remain distinct from an available numeric value.
+
+A target with no merge-safe identity can still be scanned and archived in the ordinary SCAN result. It simply does not create a reusable encounter record. The original scan result remains available through ScanCoordinator's latest archived result; this foundation does not yet implement a multi-record SessionCodex or a full scan-history browser.
 
 The current Client Intelligence collection scope is deliberately limited to properties already represented by the project or directly readable from the candidate's focus part. Its biological domain can report available humanoid, health, movement, and player/NPC observations. Its object domain can report assembly mass/root information, material, anchoring, velocity, collision flags, and transparency. Its environmental domain currently records heat-signature availability and basic visible surface context; environmental lighting, sound, hazard interpretation, and actual temperature measurement do not yet have dedicated data sources. These observations supplement the visor experience and do not themselves implement the visor's visual effects.
 
@@ -644,20 +662,20 @@ Scanning foundation
 
 The repository includes CandidateDiscoveryService, ModeEligibilityFilter, TargetDetector, TargetPropertyCollector, TargetLockController, CursorGuidanceController, and GuidanceMarkerRenderer.
 
-This implementation includes DataAvailabilityController, ScanCoordinator, and ScanInputController. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
+This implementation includes DataAvailabilityController, ScanCoordinator, ScanInputController, and EncounterRecordStore. ScanInputController binds keyboard E, gamepad R2, and a touch SCAN action while the visor presentation is active and SCAN is selected. It raycasts from the center reticle and submits only an explicitly hit, discovered, SCAN-eligible model. Releasing before completion cancels the active scan. Reticle status text exposes the scan lifecycle and progress.
 
-XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. XRaySilhouetteController adds passive silhouettes for up to twelve nearest discovered candidates with explicit XRayEligible=true, using client-side Highlight instances with AlwaysOnTop depth. It does not select a target, drive the central pip, or imply acquisition/lock. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level checks cover eligibility, bounded selection, cleanup, and bootstrap integration.
+XRayVisualController adds the initial X-RAY central reticle: stationary circular rings and tick marks in StaticFrame, plus a bounded, independently animated diamond pip in DynamicReticle. XRaySilhouetteController adds passive silhouettes for up to twelve nearest discovered candidates with explicit XRayEligible=true, using client-side Highlight instances with AlwaysOnTop depth. XRayEncounterController displays up to four nearest currently discovered X-RAY-eligible candidates that match session encounter records. It presents stored health explicitly as a time-stamped “HEALTH AT SCAN” observation. Neither controller selects a target, drives the central pip, or implies acquisition/lock. The generic center reticle and candidate guidance brackets are suppressed in X-RAY. Source-level checks cover eligibility, bounded selection, cleanup, and bootstrap integration.
 
 ThermalVisualController adds a stationary triangular frame in StaticFrame and a separate inner hexagonal/tri-prong motif in DynamicReticle. ThermalHeatController separately highlights discovered candidate Models with an explicit HasHeatSignature=true attribute using client-side Highlight instances. It does not measure temperature or infer heat signatures. Both controllers are started, mode-dispatched, presentation-gated, updated, and destroyed by SystemBootstrap. Source-level integration checks cover their module loading, mode gating, presentation state, heat-highlight ownership, and all three cleanup paths. Roblox Studio visual/runtime validation and Luau strict typechecking remain outstanding.
 
-ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. The current base scan result is the latest archived result held by ScanCoordinator. These modules do not provide the full visor-specific rendering experience by themselves.
+ScanCoordinator archives a baseline SCAN result and separately attaches optional Client Intelligence enrichment from DataAvailabilityController. Enrichment failures do not discard the baseline result. After successful archival, EncounterRecordStore creates or updates a session-local encounter record only when the candidate has a merge-safe explicit or registered identity. Tentative spatial and unresolved identities are not merged. XRayEncounterController presents matching records for currently discovered X-RAY-eligible candidates, without primary-target selection. Health remains labelled as an observation from scan time, not current health. The current base scan result is still the latest archived result held by ScanCoordinator; this foundation does not yet provide a multi-record SessionCodex.
 
-The implementation does not yet provide a full scan-result detail interface, X-RAY target acquisition/retargeting, encounter-persistent target information, or broader THERMAL environmental analysis, SessionCodex, world annotations, or multi-record session history. X-Ray silhouette rendering is passive and limited to explicitly eligible discovered candidates. The current Thermal heat highlight is limited to explicitly registered candidate Models and is not a general environmental heat sensor.
+The implementation does not yet provide a full scan-result detail interface, X-RAY target acquisition/retargeting, broader THERMAL environmental analysis, SessionCodex, world annotations, or multi-record scan-history browsing. X-Ray silhouette rendering and encounter information are passive and limited to currently discovered, explicitly eligible candidates. The current Thermal heat highlight is limited to explicitly registered candidate Models and is not a general environmental heat sensor.
 
 Remaining planned work
 
 - Full scan-result detail interface and session history.
-- X-RAY target acquisition/retargeting rules and encounter-persistent target information presentation.
+- X-RAY target acquisition/retargeting rules and primary-target selection.
 - The complete THERMAL visual-analysis experience.
 - Mode-specific analysis beyond the currently available candidate properties.
 - Dedicated environmental sources for lighting, sound, hazards, and thermal measurements.
