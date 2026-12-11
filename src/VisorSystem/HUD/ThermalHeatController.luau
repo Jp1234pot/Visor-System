@@ -8,6 +8,7 @@ local TargetingFolder = VisorSystemFolder:WaitForChild("Targeting")
 local CoreFolder = VisorSystemFolder:WaitForChild("Core")
 
 local VisorConfig = require(SharedFolder:WaitForChild("VisorConfig"))
+local VisorShell = require(CoreFolder:WaitForChild("VisorShell"))
 local LifecycleManager = require(CoreFolder:WaitForChild("LifecycleManager"))
 local TargetDetector = require(TargetingFolder:WaitForChild("TargetDetector"))
 local ModeEligibilityFilter = require(TargetingFolder:WaitForChild("ModeEligibilityFilter"))
@@ -131,7 +132,7 @@ function ThermalHeatController.Start(): boolean
 		return false
 	end
 	isStarted = true
-	isThermalMode = false
+	isThermalMode = VisorShell.GetMode() == "THERMAL"
 	updateHighlights()
 	return true
 end
