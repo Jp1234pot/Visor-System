@@ -40,7 +40,7 @@ local function numberField(value: number?): ObservedField
 	if finiteNumber(value) then
 		return { status = "AVAILABLE", value = value }
 	end
-	return { status = "UNAVAILABLE" }
+	return { status = "UNKNOWN" }
 end
 
 local function booleanField(value: boolean?): ObservedField
