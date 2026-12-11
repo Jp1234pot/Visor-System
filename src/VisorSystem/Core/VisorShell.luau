@@ -17,13 +17,10 @@ local VALID_MODES: { [string]: ScanModeName } = {
 
 local function resolveDefaultMode(): ScanModeName
 	local shellCfg = (VisorConfig :: any).Shell
-	if type(shellCfg) == "table" then
-		local configured = VALID_MODES[shellCfg.DefaultModeName]
-		if configured then
-			return configured
-		end
-	end
-	return "SCAN"
+	local configured = if type(shellCfg) == "table" and type(shellCfg.DefaultModeName) == "string"
+		then shellCfg.DefaultModeName
+		else "SCAN"
+	return VisorRules.ResolveDefaultMode(configured, VisorConfig.Capabilities.ScanAvailable) :: ScanModeName
 end
 
 local VisorShell = {}
@@ -137,10 +134,11 @@ function VisorShell.OnModeChanged(_selfOrListener: any, maybeListener: any?): ()
 end
 
 function VisorShell.IsModeAvailable(modeName: string): boolean
-	return VisorRules.GetModeAvailability(modeName, VisorConfig.Capabilities.ScanAvailable) == "AVAILABLE"
+	return VisorShell.GetModeAvailability(modeName) == "AVAILABLE"
 end
 
 function VisorShell.GetModeAvailability(modeName: string): string
+	if not normalizeMode(modeName) then return "UNAVAILABLE" end
 	return VisorRules.GetModeAvailability(modeName, VisorConfig.Capabilities.ScanAvailable)
 end
 

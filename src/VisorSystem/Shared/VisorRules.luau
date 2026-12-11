@@ -12,6 +12,13 @@ function VisorRules.GetHeatRampPosition(value: any): (string, number)
 	if heat < 0.5 then return "COLD_TO_WARM", heat * 2 end
 	return "WARM_TO_HOT", (heat - 0.5) * 2
 end
+function VisorRules.ResolveDefaultMode(configuredMode: string, scanAvailable: boolean): string
+	if configuredMode == "SCAN" and not scanAvailable then return "THERMAL" end
+	if configuredMode == "SCAN" or configuredMode == "X_RAY" or configuredMode == "THERMAL" then
+		return configuredMode
+	end
+	return if scanAvailable then "SCAN" else "THERMAL"
+end
 function VisorRules.ResolveModeTransition(currentMode: string, requestedMode: string, scanAvailable: boolean): (string, boolean)
 	if requestedMode == "SCAN" and not scanAvailable then return currentMode, false end
 	return requestedMode, true
@@ -21,8 +28,9 @@ function VisorRules.GetModeAvailability(mode: string, scanAvailable: boolean): s
 	return "AVAILABLE"
 end
 function VisorRules.EvaluateEligibility(mode: string, attributeValue: any, spectral: boolean): Eligibility
-	if mode == "X_RAY" and spectral then return "ELIGIBLE" end
-	if mode == "THERMAL" and spectral then return "INELIGIBLE" end
+	if spectral then
+		return if mode == "X_RAY" then "ELIGIBLE" else "INELIGIBLE"
+	end
 	if type(attributeValue) ~= "boolean" then return "UNKNOWN" end
 	return if attributeValue then "ELIGIBLE" else "INELIGIBLE"
 end
