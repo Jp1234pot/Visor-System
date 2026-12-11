@@ -187,6 +187,8 @@ local function syncPenetrableSurfaces(): ()
 		local modifier = transparencyModifierFor(part)
 		if modifier ~= nil then
 			ownership:Set(part, "LocalTransparencyModifier", OWNER, modifier)
+		else
+			ownership:ReleaseInstance(part, OWNER)
 		end
 	end
 	local stale: { BasePart } = {}
