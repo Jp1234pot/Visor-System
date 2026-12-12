@@ -1,0 +1,12 @@
+{
+  "$className": "DataModel",
+  "StarterPlayer": {
+    "$className": "StarterPlayer",
+    "StarterPlayerScripts": {
+      "$className": "StarterPlayerScripts",
+      "VisorSystem": {
+        "$path": "src/VisorSystem"
+      }
+    }
+  }
+}

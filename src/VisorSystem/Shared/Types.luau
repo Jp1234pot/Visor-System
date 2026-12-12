@@ -1,6 +1,6 @@
 --!strict
 
-export type VisorId = "Combat" | "Thermal" | "Scan" | "XRay"
+export type VisorId = "SCAN" | "X_RAY" | "THERMAL"
 export type CameraAimMode = "StandardLockOn" | "FreeAimLockOn"
 export type TargetLockState =
 	"IDLE"
@@ -24,27 +24,6 @@ export type TargetProperties = {
 	hasHumanoid: boolean,
 	isPlayer: boolean,
 	isNPC: boolean?,
-}
-
--- Lets you decide how Visor-System identifies a target
--- and which part of its model should be used as the focus.
--- Return nil, nil if the instance cannot be resolved.
-export type TargetResolver = (
-	taggedInstance: Instance
-) -> (Model?, BasePart?)
-
--- Lets you provide target information using your own rig or data structure.
--- Return nil to let Visor-System use its default property collector.
-export type TargetPropertyProvider = (
-	model: Model,
-	focusPart: BasePart
-) -> TargetProperties?
-
--- Optional integrations for developers using custom target setups.
--- You can provide either integration independently, or use both.
-export type TargetIntegration = {
-	resolver: TargetResolver?,
-	propertyProvider: TargetPropertyProvider?,
 }
 
 export type TargetCandidate = {

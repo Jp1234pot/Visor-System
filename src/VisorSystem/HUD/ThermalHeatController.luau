@@ -26,8 +26,8 @@ local MAX_PART_OVERRIDES_PER_TARGET = 16
 local MAX_HOTSPOT_OVERLAYS_PER_TARGET = 8
 local MAX_WASHOUT_ZONES = 32
 local REFRESH_INTERVAL = 0.25
-local DEFAULT_HEAT = 0.72
 
+local UNMEASURED_COLOR = Color3.fromRGB(150, 155, 165)
 local COLD_COLOR = Color3.fromRGB(34, 25, 104)
 local WARM_COLOR = Color3.fromRGB(255, 112, 24)
 local HOT_COLOR = Color3.fromRGB(255, 246, 224)
@@ -238,21 +238,23 @@ local function watchModel(model: Model): ()
 	modelWatchers[model] = connections
 end
 
-local function heatForPart(model: Model, part: BasePart, modelHeat: number): number
+local function heatForPart(_model: Model, part: BasePart, modelHeat: number?): number?
 	local partHeat = part:GetAttribute("HeatLevel")
-	local baseHeat = if type(partHeat) == "number"
-		then VisorRules.ClampUnit(partHeat, modelHeat)
-		else modelHeat
+	local baseHeat: number?
+	if type(partHeat) == "number" then
+		baseHeat = VisorRules.ClampUnit(partHeat, modelHeat or 0.5)
+	else
+		baseHeat = modelHeat
+	end
+	if baseHeat == nil then return nil end
 	local weight = part:GetAttribute("HeatWeight")
-	local safeWeight = if type(weight) == "number"
-		then VisorRules.ClampUnit(weight, 1)
-		else 1
+	local safeWeight = if type(weight) == "number" then VisorRules.ClampUnit(weight, 1) else 1
 	return VisorRules.ClampUnit(baseHeat * safeWeight, baseHeat)
 end
 
 local function applyPartVisuals(model: Model): ()
 	local rawHeat = model:GetAttribute("HeatLevel")
-	local modelHeat = VisorRules.ClampUnit(rawHeat, DEFAULT_HEAT)
+	local modelHeat = if type(rawHeat) == "number" then VisorRules.ClampUnit(rawHeat, 0.5) else nil
 	local partCount = 0
 	local overlayCount = 0
 
@@ -261,7 +263,7 @@ local function applyPartVisuals(model: Model): ()
 			partCount += 1
 			local part = descendant
 			local partHeat = heatForPart(model, part, modelHeat)
-			local tint = heatColor(partHeat)
+			local tint = if partHeat ~= nil then heatColor(partHeat) else UNMEASURED_COLOR
 			ownership:Set(part, "Color", OWNER, tint)
 
 			local surface = part:FindFirstChildOfClass("SurfaceAppearance")
@@ -280,7 +282,8 @@ local function applyPartVisuals(model: Model): ()
 					and CollectionService:HasTag(overlay, "ThermalHotspotOverlay") then
 					overlayCount += 1
 					ownership:Set(overlay, "Color3", OWNER, tint)
-					ownership:Set(overlay, "Transparency", OWNER, 1 - partHeat * 0.82)
+					local overlayTransparency = if partHeat ~= nil then 1 - partHeat * 0.82 else 0.55
+					ownership:Set(overlay, "Transparency", OWNER, overlayTransparency)
 				end
 			end
 		end
@@ -341,9 +344,15 @@ refresh = function(force: boolean?): ()
 	for model in pairs(selected) do
 		local highlight = activeHighlights[model] or acquireHighlight(model)
 		if highlight then
-			local modelHeat = VisorRules.ClampUnit(model:GetAttribute("HeatLevel"), DEFAULT_HEAT)
-			highlight.FillColor = heatColor(modelHeat)
-			highlight.OutlineColor = heatColor(modelHeat):Lerp(Color3.new(1, 1, 1), OUTLINE_MIX)
+			local rawHeat = model:GetAttribute("HeatLevel")
+			local modelHeat = if type(rawHeat) == "number" then VisorRules.ClampUnit(rawHeat, 0.5) else nil
+			local measuredColor = if modelHeat ~= nil then heatColor(modelHeat) else UNMEASURED_COLOR
+			highlight.FillColor = measuredColor
+			highlight.OutlineColor = if modelHeat ~= nil
+				then measuredColor:Lerp(Color3.new(1, 1, 1), OUTLINE_MIX)
+				else UNMEASURED_COLOR:Lerp(Color3.new(1, 1, 1), 0.12)
+			highlight.FillTransparency = if modelHeat ~= nil then 0.86 else 0.94
+			highlight.OutlineTransparency = if modelHeat ~= nil then 0.04 else 0.35
 			applyPartVisuals(model)
 		end
 	end

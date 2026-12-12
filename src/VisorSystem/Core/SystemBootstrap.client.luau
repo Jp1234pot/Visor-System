@@ -255,41 +255,57 @@ local function applyPresentationState(
 	expectedToken: number,
 	allowDuringStartup: boolean
 ): ()
+	if not isTokenValid(expectedToken, allowDuringStartup) or not modules then return end
+	if presentationActive == active then return end
+
+	type PresentationOperation = { name: string, apply: (boolean) -> () }
+	local operations: { PresentationOperation } = {
+		{ name = "VisorTransitionController", apply = function(v: boolean) modules.VisorTransitionController.SetPresentationActive(v) end },
+		{ name = "VisorShell", apply = function(v: boolean) modules.VisorShell.SetFrameVisible(v) end },
+		{ name = "VisorPresentationManager", apply = function(v: boolean) modules.VisorPresentationManager.SetVisible(v) end },
+		{ name = "ReticleController", apply = function(v: boolean) modules.ReticleController.SetVisible(v) end },
+		{ name = "XRayVisualController", apply = function(v: boolean) modules.XRayVisualController.SetPresentationActive(v) end },
+		{ name = "XRaySilhouetteController", apply = function(v: boolean) modules.XRaySilhouetteController.SetPresentationActive(v) end },
+		{ name = "XRayEncounterController", apply = function(v: boolean) modules.XRayEncounterController.SetPresentationActive(v) end },
+		{ name = "ThermalVisualController", apply = function(v: boolean) modules.ThermalVisualController.SetPresentationActive(v) end },
+		{ name = "ThermalHeatController", apply = function(v: boolean) modules.ThermalHeatController.SetPresentationActive(v) end },
+		{ name = "ScanInputController", apply = function(v: boolean) modules.ScanInputController.SetEnabled(v) end },
+	}
+	local previousState = presentationActive
+	local applied: { PresentationOperation } = {}
+	for _, operation in ipairs(operations) do
+		if not isTokenValid(expectedToken, allowDuringStartup) then break end
+		local ok, err = pcall(operation.apply, active)
+		if not ok then
+			warn(string.format("[SystemBootstrap] Presentation update failed in %s: %s", operation.name, tostring(err)))
+			local failedRollbackOk, failedRollbackErr = pcall(operation.apply, previousState)
+			if not failedRollbackOk then
+				warn(string.format("[SystemBootstrap] Failed-operation rollback failed in %s: %s", operation.name, tostring(failedRollbackErr)))
+			end
+			for index = #applied, 1, -1 do
+				local rollback = applied[index]
+				local rollbackOk, rollbackErr = pcall(rollback.apply, previousState)
+				if not rollbackOk then
+					warn(string.format("[SystemBootstrap] Presentation rollback failed in %s: %s", rollback.name, tostring(rollbackErr)))
+				end
+			end
+			return
+		end
+		table.insert(applied, operation)
+	end
 	if not isTokenValid(expectedToken, allowDuringStartup) then
+		for index = #applied, 1, -1 do pcall(applied[index].apply, previousState) end
 		return
 	end
-	if not modules then
-		return
-	end
-	if presentationActive == active then
-		return
+	if not active then
+		local okCancel, cancelErr = pcall(function() modules.ScanCoordinator.Cancel("VISOR_INACTIVE") end)
+		if not okCancel then
+			warn("[SystemBootstrap] Scan cancellation failed during presentation shutdown:", cancelErr)
+			for index = #applied, 1, -1 do pcall(applied[index].apply, previousState) end
+			return
+		end
 	end
 	presentationActive = active
-
-	if active then
-		modules.VisorTransitionController.SetPresentationActive(true)
-		modules.VisorShell.SetFrameVisible(true)
-		modules.VisorPresentationManager.SetVisible(true)
-		modules.ReticleController.SetVisible(true)
-		modules.XRayVisualController.SetPresentationActive(true)
-		modules.XRaySilhouetteController.SetPresentationActive(true)
-		modules.XRayEncounterController.SetPresentationActive(true)
-		modules.ThermalVisualController.SetPresentationActive(true)
-		modules.ThermalHeatController.SetPresentationActive(true)
-		modules.ScanInputController.SetEnabled(true)
-	else
-		modules.VisorTransitionController.SetPresentationActive(false)
-		modules.ScanInputController.SetEnabled(false)
-		modules.ScanCoordinator.Cancel("VISOR_INACTIVE")
-		modules.ReticleController.SetVisible(false)
-		modules.XRayVisualController.SetPresentationActive(false)
-		modules.XRaySilhouetteController.SetPresentationActive(false)
-		modules.XRayEncounterController.SetPresentationActive(false)
-		modules.ThermalVisualController.SetPresentationActive(false)
-		modules.ThermalHeatController.SetPresentationActive(false)
-		modules.VisorPresentationManager.SetVisible(false)
-		modules.VisorShell.SetFrameVisible(false)
-	end
 end
 
 local function ensureInitialShellAndActivationHidden(modules: Stage1Modules): ()

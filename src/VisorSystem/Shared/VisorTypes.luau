@@ -40,8 +40,11 @@ export type PreservedModuleRegistry = {
 
 export type LifecycleResourceTracker = {
 	TrackConnection: (self: any, conn: RBXScriptConnection, scope: LifecycleScope?) -> RBXScriptConnection,
+	UntrackConnection: (self: any, conn: RBXScriptConnection, scope: LifecycleScope?) -> (),
 	TrackThread: (self: any, co: thread, scope: LifecycleScope?) -> thread,
+	UntrackThread: (self: any, co: thread, scope: LifecycleScope?) -> (),
 	TrackTween: (self: any, tween: Tween, scope: LifecycleScope?) -> Tween,
+	UntrackTween: (self: any, tween: Tween, scope: LifecycleScope?) -> (),
 	TrackInstance: (self: any, inst: Instance, scope: LifecycleScope?) -> Instance,
 	CleanupScope: (self: any, scope: LifecycleScope) -> (),
 	CleanupAll: (self: any, preserveRegistered: boolean?) -> (),

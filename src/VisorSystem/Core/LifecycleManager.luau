@@ -350,6 +350,29 @@ function LifecycleManager.TrackConnection(
 	return conn
 end
 
+function LifecycleManager.UntrackConnection(
+	_selfOrConn: any,
+	connOrScope: RBXScriptConnection | VisorTypes.LifecycleScope?,
+	maybeScope: VisorTypes.LifecycleScope?
+): ()
+	local conn: RBXScriptConnection?
+	local scopeArg: VisorTypes.LifecycleScope?
+	if typeof(_selfOrConn) == "RBXScriptConnection" then
+		conn = _selfOrConn
+		scopeArg = connOrScope :: VisorTypes.LifecycleScope?
+	else
+		conn = if typeof(connOrScope) == "RBXScriptConnection" then connOrScope else nil
+		scopeArg = maybeScope
+	end
+	if conn == nil then return end
+	if scopeArg ~= nil then
+		local bucket = scopeBuckets[normalizeScope(scopeArg)]
+		if bucket then bucket.connections[conn] = nil end
+	else
+		removeFromAllBuckets("connection", conn)
+	end
+end
+
 function LifecycleManager.TrackThread(
 	_selfOrThread: any,
 	threadOrScope: thread | VisorTypes.LifecycleScope?,
@@ -432,6 +455,31 @@ function LifecycleManager.TrackTween(
 	local bucket = getOrCreateBucket(normalizeScope(scopeArg))
 	bucket.tweens[tween] = true
 	return tween
+end
+
+function LifecycleManager.UntrackTween(
+	_selfOrTween: any,
+	tweenOrScope: Tween | VisorTypes.LifecycleScope?,
+	maybeScope: VisorTypes.LifecycleScope?
+): ()
+	local tween: Tween?
+	local scopeArg: VisorTypes.LifecycleScope?
+	if typeof(_selfOrTween) == "Instance" and (_selfOrTween :: Instance):IsA("Tween") then
+		tween = _selfOrTween :: Tween
+		scopeArg = tweenOrScope :: VisorTypes.LifecycleScope?
+	else
+		tween = if typeof(tweenOrScope) == "Instance" and (tweenOrScope :: Instance):IsA("Tween")
+			then tweenOrScope :: Tween
+			else nil
+		scopeArg = maybeScope
+	end
+	if tween == nil then return end
+	if scopeArg ~= nil then
+		local bucket = scopeBuckets[normalizeScope(scopeArg)]
+		if bucket then bucket.tweens[tween] = nil end
+	else
+		removeFromAllBuckets("tween", tween)
+	end
 end
 
 function LifecycleManager.TrackInstance(

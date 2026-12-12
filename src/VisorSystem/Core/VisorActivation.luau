@@ -23,21 +23,29 @@ local VisorActivation = {}
 local activationGui: ScreenGui? = nil
 local overlayFrame: Frame? = nil
 local activeTween: Tween? = nil
+local activeTweenConnection: RBXScriptConnection? = nil
 local sequenceThread: thread? = nil
 local isEntered: boolean = false
 local isDestroyed: boolean = false
 local sequenceGeneration: number = 0
 
+local function destroyTrackedTween(tween: Tween): ()
+	LifecycleManager.UntrackTween(tween, VISOR_SCOPE)
+	pcall(function() tween:Destroy() end)
+end
+
 local function cancelActiveTween(): ()
+	local connection = activeTweenConnection
+	activeTweenConnection = nil
+	if connection then
+		connection:Disconnect()
+		LifecycleManager.UntrackConnection(connection, VISOR_SCOPE)
+	end
 	local tween = activeTween
 	activeTween = nil
 	if tween ~= nil then
-		pcall(function()
-			tween:Cancel()
-		end)
-		pcall(function()
-			tween:Destroy()
-		end)
+		pcall(function() tween:Cancel() end)
+		destroyTrackedTween(tween)
 	end
 end
 
@@ -46,6 +54,7 @@ local function cancelSequenceThread(): ()
 	local co = sequenceThread
 	sequenceThread = nil
 	if co ~= nil and type(co) == "thread" then
+		LifecycleManager.UntrackThread(co, VISOR_SCOPE)
 		local okStatus, status = pcall(coroutine.status, co)
 		if okStatus and status ~= "dead" and coroutine.running() ~= co then
 			pcall(task.cancel, co)
@@ -214,11 +223,14 @@ local function runEnterFlashSequence(frame: Frame, gen: number): ()
 	local okPlayIn = pcall(function()
 		fadeInTween:Play()
 	end)
-	if okPlayIn then
-		fadeInTween.Completed:Wait()
-	end
+	if okPlayIn then fadeInTween.Completed:Wait() end
+	destroyTrackedTween(fadeInTween)
+	if activeTween == fadeInTween then activeTween = nil end
 
 	if isDestroyed or not isEntered or sequenceGeneration ~= gen then
+		local runningThread = coroutine.running()
+		LifecycleManager.UntrackThread(runningThread, VISOR_SCOPE)
+		if sequenceThread == runningThread then sequenceThread = nil end
 		return
 	end
 
@@ -232,9 +244,8 @@ local function runEnterFlashSequence(frame: Frame, gen: number): ()
 	local okPlayOut = pcall(function()
 		fadeOutTween:Play()
 	end)
-	if okPlayOut then
-		fadeOutTween.Completed:Wait()
-	end
+	if okPlayOut then fadeOutTween.Completed:Wait() end
+	destroyTrackedTween(fadeOutTween)
 
 	if sequenceGeneration == gen then
 		sequenceThread = nil
@@ -246,6 +257,9 @@ local function runEnterFlashSequence(frame: Frame, gen: number): ()
 			end)
 		end
 	end
+	local runningThread = coroutine.running()
+	LifecycleManager.UntrackThread(runningThread, VISOR_SCOPE)
+	if sequenceThread == runningThread then sequenceThread = nil end
 end
 
 function VisorActivation.PlayEnter(_self: any?): ()
@@ -275,8 +289,23 @@ function VisorActivation.PlayEnter(_self: any?): ()
 	end)
 
 	local gen = sequenceGeneration
-	local co = task.spawn(function()
-		runEnterFlashSequence(frame, gen)
+	local co = task.defer(function()
+		local ok, err = xpcall(function()
+			runEnterFlashSequence(frame, gen)
+		end, debug.traceback)
+		if not ok then
+			warn("[VisorActivation] Enter flash sequence failed:", err)
+			if sequenceGeneration == gen then
+				cancelActiveTween()
+				pcall(function()
+					frame.BackgroundTransparency = 1
+					frame.Visible = false
+				end)
+			end
+		end
+		local runningThread = coroutine.running()
+		LifecycleManager.UntrackThread(runningThread, VISOR_SCOPE)
+		if sequenceThread == runningThread then sequenceThread = nil end
 	end)
 	sequenceThread = co
 	LifecycleManager.TrackThread(co, VISOR_SCOPE)
@@ -318,11 +347,12 @@ function VisorActivation.PlayExit(_self: any?): ()
 	completedConn = fadeOutTween.Completed:Connect(function()
 		if completedConn then
 			completedConn:Disconnect()
+			LifecycleManager.UntrackConnection(completedConn, VISOR_SCOPE)
+			if activeTweenConnection == completedConn then activeTweenConnection = nil end
 			completedConn = nil
 		end
-		if activeTween == fadeOutTween then
-			activeTween = nil
-		end
+		destroyTrackedTween(fadeOutTween)
+		if activeTween == fadeOutTween then activeTween = nil end
 		if not isEntered and overlayFrame == frame then
 			pcall(function()
 				frame.BackgroundTransparency = 1
@@ -331,6 +361,7 @@ function VisorActivation.PlayExit(_self: any?): ()
 		end
 	end)
 	if completedConn then
+		activeTweenConnection = completedConn
 		LifecycleManager.TrackConnection(completedConn, VISOR_SCOPE)
 	end
 
@@ -338,6 +369,14 @@ function VisorActivation.PlayExit(_self: any?): ()
 		fadeOutTween:Play()
 	end)
 	if not okPlay then
+		if completedConn then
+			completedConn:Disconnect()
+			LifecycleManager.UntrackConnection(completedConn, VISOR_SCOPE)
+			if activeTweenConnection == completedConn then activeTweenConnection = nil end
+			completedConn = nil
+		end
+		destroyTrackedTween(fadeOutTween)
+		if activeTween == fadeOutTween then activeTween = nil end
 		pcall(function()
 			frame.BackgroundTransparency = 1
 			frame.Visible = false
