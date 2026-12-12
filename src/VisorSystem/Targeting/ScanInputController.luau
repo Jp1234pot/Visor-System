@@ -2,6 +2,7 @@
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local SharedFolder = script.Parent.Parent:WaitForChild("Shared")
@@ -18,6 +19,7 @@ type ScanMode = VisorTypes.ScanMode
 local ScanInputController = {}
 
 local ACTION_NAME = "VisorSystem_HoldToScan"
+local TOUCH_GUI_NAME = "VisorSystemTouchControls"
 local MAX_RAY_DISTANCE = VisorConfigs.Constants.MAX_ACQUISITION_DISTANCE_STUDS
 local SCAN_FOV_HALF_ANGLE_DEGREES = VisorConfigs.Constants.SCAN_FOV_HALF_ANGLE_DEGREES
 local ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
@@ -26,6 +28,11 @@ local isStarted = false
 local isEnabled = false
 local isBound = false
 local isInputHeld = false
+
+local touchGui: ScreenGui? = nil
+local touchButton: TextButton? = nil
+local activeTouchInput: InputObject? = nil
+local touchConnections: { RBXScriptConnection } = {}
 
 local function resolveTargetAtReticle(): Model?
 	local camera = Workspace.CurrentCamera
@@ -135,22 +142,115 @@ local function onScanAction(
 	return Enum.ContextActionResult.Pass
 end
 
+local function destroyTouchButton(): ()
+	for _, connection in ipairs(touchConnections) do
+		connection:Disconnect()
+	end
+	table.clear(touchConnections)
+
+	activeTouchInput = nil
+	touchButton = nil
+
+	local gui = touchGui
+	touchGui = nil
+	if gui then
+		gui:Destroy()
+	end
+end
+
+local function createTouchButton(): ()
+	if not UserInputService.TouchEnabled then
+		return
+	end
+
+	local localPlayer = Players.LocalPlayer
+	if not localPlayer then
+		return
+	end
+
+	local playerGuiInstance = localPlayer:WaitForChild("PlayerGui", 5)
+	if not playerGuiInstance or not playerGuiInstance:IsA("PlayerGui") then
+		warn("[VisorSystem] Could not create the mobile SCAN button: PlayerGui unavailable")
+		return
+	end
+
+	destroyTouchButton()
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = TOUCH_GUI_NAME
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = false
+	screenGui.DisplayOrder = 20
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local button = Instance.new("TextButton")
+	button.Name = "ScanButton"
+	button.AnchorPoint = Vector2.new(1, 1)
+	button.Position = UDim2.new(1, -24, 1, -190)
+	button.Size = UDim2.fromOffset(76, 38)
+	button.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+	button.BorderColor3 = Color3.fromRGB(20, 20, 20)
+	button.BorderSizePixel = 2
+	button.AutoButtonColor = true
+	button.Active = true
+	button.Selectable = false
+	button.Font = Enum.Font.Legacy
+	button.Text = "SCAN"
+	button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	button.TextSize = 16
+	button.TextStrokeTransparency = 0.75
+	button.ZIndex = 21
+	button.Parent = screenGui
+
+	screenGui.Parent = playerGuiInstance
+
+	touchGui = screenGui
+	touchButton = button
+
+	table.insert(touchConnections, button.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType ~= Enum.UserInputType.Touch or activeTouchInput ~= nil then
+			return
+		end
+
+		local result = onScanAction(ACTION_NAME, Enum.UserInputState.Begin, input)
+		if result == Enum.ContextActionResult.Sink then
+			activeTouchInput = input
+		end
+	end))
+
+	table.insert(touchConnections, UserInputService.InputEnded:Connect(function(input: InputObject)
+		if activeTouchInput ~= input then
+			return
+		end
+
+		activeTouchInput = nil
+		onScanAction(ACTION_NAME, Enum.UserInputState.End, input)
+	end))
+
+	table.insert(touchConnections, UserInputService.WindowFocusReleased:Connect(function()
+		activeTouchInput = nil
+		releaseHeldInput("WINDOW_FOCUS_LOST")
+	end))
+end
+
 local function bindAction(): ()
 	if isBound then
 		return
 	end
 
+	-- Keep keyboard/gamepad bindings, but disable the large default ContextActionService touch button.
 	ContextActionService:BindActionAtPriority(
 		ACTION_NAME,
 		onScanAction,
-		true,
+		false,
 		ACTION_PRIORITY,
 		Enum.KeyCode.E,
 		Enum.KeyCode.ButtonR2
 	)
-	ContextActionService:SetTitle(ACTION_NAME, "SCAN")
-	ContextActionService:SetPosition(ACTION_NAME, UDim2.new(1, -112, 1, -176))
 	isBound = true
+
+	-- Mobile uses a compact, manually positioned legacy-style TextButton instead.
+	createTouchButton()
 end
 
 local function unbindAction(): ()
@@ -159,6 +259,7 @@ local function unbindAction(): ()
 	end
 
 	ContextActionService:UnbindAction(ACTION_NAME)
+	destroyTouchButton()
 	isBound = false
 end
 
