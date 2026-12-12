@@ -984,4 +984,10 @@ function SystemBootstrap.IsRunning(_self: any?): boolean
 	return isRunning
 end
 
-return SystemBootstrap
+local success = SystemBootstrap.Initialize()
+
+if success then
+	print("[VisorSystem] Initialization successful")
+else
+	warn("[VisorSystem] Initialization failed")
+end
